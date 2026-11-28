@@ -14,8 +14,6 @@
   --aw-tint: #ffe0ec;
   --aw-canvas: #fff3f7;
 
-  --aw-link: var(--aw-primary);
-  --aw-focus: var(--aw-primary);
   --aw-field-label: rgba(0, 0, 0, 0.54);
   --aw-select-fg: rgba(0, 0, 0, 0.87);
   --aw-select-border: rgba(0, 0, 0, 0.42);
@@ -28,6 +26,13 @@
   --aw-badge-warn: #ef6c00;
   --aw-badge-err: #c62828;
   --aw-badge-info: #1565c0;
+}
+
+/* Derived colours must be declared on <body>, where the aw-palette-* class lives.
+   Declaring var(--aw-primary) on :root would freeze these to the default pink. */
+body {
+  --aw-link: var(--aw-primary);
+  --aw-focus: var(--aw-primary);
 }
 
 body.aw-palette-violet {
@@ -107,6 +112,9 @@ body.mdui-theme-layout-dark .aw-drawer-banner.mdui-color-theme {
   background-color: #212121 !important;
   border-bottom: 2px solid var(--aw-bar-dark);
 }
+body.mdui-theme-layout-dark .aw-drawer-banner.mdui-color-theme {
+  color: rgba(255, 255, 255, 0.92) !important;
+}
 body.mdui-theme-layout-dark .aw-avatar-tint {
   background-color: rgba(255, 255, 255, 0.10) !important;
   color: var(--aw-bar-dark) !important;
@@ -134,6 +142,9 @@ body.mdui-theme-layout-dark .aw-avatar-tint {
     background-color: #212121 !important;
     border-bottom: 2px solid var(--aw-bar-dark);
   }
+  body.mdui-theme-layout-auto .aw-drawer-banner.mdui-color-theme {
+    color: rgba(255, 255, 255, 0.92) !important;
+  }
   body.mdui-theme-layout-auto .aw-avatar-tint {
     background-color: rgba(255, 255, 255, 0.10) !important;
     color: var(--aw-bar-dark) !important;
@@ -146,10 +157,15 @@ body:not(.mdui-theme-layout-dark) {
 }
 
 .mdui-appbar .mdui-toolbar.mdui-color-theme,
-.aw-drawer-banner.mdui-color-theme,
 .mdui-card-primary.mdui-color-theme {
   background-color: var(--aw-bar) !important;
   color: #ffffff !important;
+}
+
+/* Sidebar user panel: a lighter tint of the active palette, not the full brand colour. */
+.aw-drawer-banner.mdui-color-theme {
+  background-color: var(--aw-bar-dark) !important;
+  color: rgba(0, 0, 0, 0.87) !important;
 }
 
 .mdui-btn.mdui-color-theme,

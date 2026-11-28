@@ -24,7 +24,7 @@
   <div class="mdui-card mdui-shadow-6 aw-auth-card">
     <div class="mdui-card-primary mdui-color-theme aw-auth-head">
       <div class="aw-auth-badge" aria-hidden="true">
-        <i class="mdui-icon material-icons">{{ 'admin_panel_settings' if mode == 'setup' else ('person_add' if mode == 'register' else 'lock_outline') }}</i>
+        <i class="mdui-icon material-icons">{{ 'verified_user' if mode == 'setup' else ('person_add' if mode == 'register' else 'lock_outline') }}</i>
       </div>
       <div>
         <div class="mdui-card-primary-title">{{ page_title }}</div>
@@ -69,7 +69,7 @@
         {{ field('invite_code', t('auth.invite_code'), 'vpn_key', cls='mono', required=true) }}
         {% endif %}
         {{ field('username', t('auth.username'), 'person_outline', required=true, minlength='2', maxlength='32', autocomplete='username') }}
-        {{ field('display_name', t('auth.display_name'), 'badge', required=true, maxlength='64', autocomplete='name') }}
+        {{ field('display_name', t('auth.display_name'), 'portrait', required=true, maxlength='64', autocomplete='name') }}
         {{ field('email', t('auth.email'), 'mail_outline', type='email', maxlength='128', autocomplete='email') }}
         {{ field('password', t('auth.password') ~ ' (' ~ t('auth.password_min_hint', min_len=min_pw_len) ~ ')', 'lock_outline', type='password', required=true, minlength=min_pw_len, autocomplete='new-password') }}
         {{ captcha_widget('setup') if mode == 'setup' else captcha_widget('register', 'local') }}
