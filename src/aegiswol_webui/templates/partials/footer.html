@@ -1,0 +1,18 @@
+{% if footer_text or footer_links %}
+<footer class="aw-app-footer">
+  <div class="mdui-container aw-app-footer-inner">
+    {% if footer_text %}<span class="aw-app-footer-text">{{ footer_text }}</span>{% endif %}
+    {% if footer_links %}
+    <nav class="aw-app-footer-links" aria-label="Footer">
+      {% for link in footer_links %}
+      <a
+        href="{{ link.url }}"
+        class="aw-app-footer-link"
+        {% if link.is_external %}target="_blank" rel="noopener noreferrer"{% endif %}
+      >{{ link.label }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+  </div>
+</footer>
+{% endif %}

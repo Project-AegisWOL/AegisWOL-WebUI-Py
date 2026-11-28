@@ -1,0 +1,33 @@
+# Local configuration and runtime secrets
+config.yaml
+*.key
+*.db
+*.db-wal
+*.db-shm
+# Only tool edit locks are ignored; uv.lock is committed for reproducible installs.
+*.edit.lock
+aegiswol-webui/data/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+
+# WorkBuddy workspace metadata
+.workbuddy/
+
+# OS files
+.DS_Store

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mdui-typo-headline mdui-m-b-2">{{ t('routers.title') }}</h1>
+{% for srv in servers %}
+  <div class="mdui-typo-subheading mdui-m-y-1">{{ srv.name }} <span class="mono mdui-text-color-theme-secondary">({{ srv.base_url }})</span></div>
+  {% if srv.id in errors_by_server %}
+  <div class="mdui-card mdui-p-a-2 mdui-m-b-2 mdui-text-color-red">{{ errors_by_server[srv.id] }}</div>
+  {% else %}
+  <div class="mdui-table-fluid mdui-m-b-3">
+    <table class="mdui-table mdui-table-hoverable">
+      <thead>
+        <tr>
+          <th>{{ t('routers.col.client_id') }}</th>
+          <th>{{ t('routers.col.desc') }}</th>
+          <th>{{ t('routers.col.status') }}</th>
+          <th>{{ t('routers.col.last_seen') }}</th>
+          <th>{{ t('routers.col.last_ip') }}</th>
+          <th>{{ t('routers.col.pending') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in routers_by_server.get(srv.id, []) %}
+        <tr>
+          <td class="mono"><strong>{{ c.client_id }}</strong></td>
+          <td>{{ c.description or '—' }}</td>
+          <td>
+            <span class="aw-badge {{ 'aw-badge-ok' if c.online else 'aw-badge-err' }}">{{ t('routers.online') if c.online else t('routers.offline') }}</span>
+            <span class="aw-badge {{ 'aw-badge-info' if c.enabled else 'aw-badge-warn' }}">{{ t('routers.enabled') if c.enabled else t('routers.disabled') }}</span>
+          </td>
+          <td class="mono">{{ fmt_time(c.last_seen_at) }}</td>
+          <td class="mono">{{ c.last_ip or '—' }}</td>
+          <td class="mono">{{ c.pending_task_count or 0 }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6">{{ t('routers.empty') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+{% else %}
+  <div class="mdui-card mdui-p-a-3">{{ t('routers.no_servers') }}</div>
+{% endfor %}
+{% endblock %}

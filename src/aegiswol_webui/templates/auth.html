@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block content %}
+{% macro field(name, label, icon, type='text', cls='', required=false, minlength='', maxlength='', autocomplete='') -%}
+<div class="mdui-textfield mdui-textfield-floating-label">
+  <i class="mdui-icon material-icons">{{ icon }}</i>
+  <label class="mdui-textfield-label">{{ label }}</label>
+  <input
+    class="mdui-textfield-input{% if cls %} {{ cls }}{% endif %}"
+    type="{{ type }}"
+    name="{{ name }}"
+    {% if required %}required{% endif %}
+    {% if minlength %}minlength="{{ minlength }}"{% endif %}
+    {% if maxlength %}maxlength="{{ maxlength }}"{% endif %}
+    {% if autocomplete %}autocomplete="{{ autocomplete }}"{% endif %}
+  >
+</div>
+{%- endmacro %}
+
+{% macro gh_icon() -%}
+<svg class="aw-gh-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+{%- endmacro %}
+
+<div class="aw-auth-wrap">
+  <div class="mdui-card mdui-shadow-6 aw-auth-card">
+    <div class="mdui-card-primary mdui-color-theme aw-auth-head">
+      <div class="aw-auth-badge" aria-hidden="true">
+        <i class="mdui-icon material-icons">{{ 'admin_panel_settings' if mode == 'setup' else ('person_add' if mode == 'register' else 'lock_outline') }}</i>
+      </div>
+      <div>
+        <div class="mdui-card-primary-title">{{ page_title }}</div>
+        {% if subtitle %}<div class="mdui-card-primary-subtitle">{{ subtitle }}</div>{% endif %}
+      </div>
+    </div>
+    <div class="mdui-card-content aw-auth-body">
+      {% if mode == 'login' %}
+      {% if allow_local_password %}
+      <form method="post" action="/login" hx-boost="true" hx-target="#app-shell" hx-select="#app-shell" hx-swap="outerHTML">
+        <input type="hidden" name="anon_csrf_token" value="{{ anon_csrf_token }}">
+        {{ field('identifier', t('auth.username_or_email'), 'person_outline', required=true, autocomplete='username') }}
+        {{ field('password', t('auth.password'), 'lock_outline', type='password', required=true, autocomplete='current-password') }}
+        {{ captcha_widget('login') }}
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-btn-block mdui-color-theme mdui-ripple mdui-m-t-2 aw-auth-submit">{{ t('auth.login_btn') }}</button>
+      </form>
+      {% endif %}
+      {% if github_enabled %}
+      {% if allow_local_password %}<div class="mdui-divider mdui-m-y-2"></div>{% endif %}
+      {% if captcha_enabled_for('oauth_login') %}
+      <form method="post" action="/auth/github/login" hx-boost="false">
+        <input type="hidden" name="anon_csrf_token" value="{{ anon_csrf_token }}">
+        <input type="hidden" name="intent" value="login">
+        {{ captcha_widget('oauth_login', 'gh') }}
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-btn-block mdui-color-theme-accent mdui-ripple mdui-m-t-1 aw-auth-submit">{{ gh_icon() }}{{ t('auth.github_login') }}</button>
+      </form>
+      {% else %}
+      <a href="/auth/github/login" hx-boost="false" class="mdui-btn mdui-btn-raised mdui-btn-block mdui-color-theme-accent mdui-ripple aw-auth-submit">{{ gh_icon() }}{{ t('auth.github_login') }}</a>
+      {% endif %}
+      {% endif %}
+      {% if allow_local_password and registration_mode in ['open', 'invite_only'] %}
+      <div class="aw-auth-switch">
+        <a href="/register" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML swap:120ms" class="mdui-btn mdui-ripple mdui-text-color-theme">{{ t('auth.go_register') }}</a>
+      </div>
+      {% endif %}
+
+      {% else %}
+      {% if mode == 'setup' or allow_local_password %}
+      <form method="post" action="{{ '/setup' if mode == 'setup' else '/register' }}" hx-boost="true" hx-target="#app-shell" hx-select="#app-shell" hx-swap="outerHTML">
+        <input type="hidden" name="anon_csrf_token" value="{{ anon_csrf_token }}">
+        {% if mode == 'register' and registration_mode == 'invite_only' %}
+        {{ field('invite_code', t('auth.invite_code'), 'vpn_key', cls='mono', required=true) }}
+        {% endif %}
+        {{ field('username', t('auth.username'), 'person_outline', required=true, minlength='2', maxlength='32', autocomplete='username') }}
+        {{ field('display_name', t('auth.display_name'), 'badge', required=true, maxlength='64', autocomplete='name') }}
+        {{ field('email', t('auth.email'), 'mail_outline', type='email', maxlength='128', autocomplete='email') }}
+        {{ field('password', t('auth.password') ~ ' (' ~ t('auth.password_min_hint', min_len=min_pw_len) ~ ')', 'lock_outline', type='password', required=true, minlength=min_pw_len, autocomplete='new-password') }}
+        {{ captcha_widget('setup') if mode == 'setup' else captcha_widget('register', 'local') }}
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-btn-block mdui-color-theme mdui-ripple mdui-m-t-2 aw-auth-submit">
+          {{ t('auth.setup_btn') if mode == 'setup' else t('auth.register_btn') }}
+        </button>
+      </form>
+      {% endif %}
+      {% if mode == 'register' and github_enabled %}
+      {% if allow_local_password %}<div class="mdui-divider mdui-m-y-2"></div>{% endif %}
+      <form method="{{ 'post' if captcha_enabled_for('register') else 'get' }}" action="/auth/github/login" hx-boost="false">
+        <input type="hidden" name="anon_csrf_token" value="{{ anon_csrf_token }}">
+        <input type="hidden" name="intent" value="register">
+        {% if registration_mode == 'invite_only' %}
+        {{ field('invite_code', t('auth.invite_code'), 'vpn_key', cls='mono', required=true) }}
+        {% endif %}
+        {{ captcha_widget('register', 'github') }}
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-btn-block mdui-color-theme-accent mdui-ripple mdui-m-t-1 aw-auth-submit">{{ gh_icon() }}{{ t('auth.github_register') }}</button>
+      </form>
+      {% endif %}
+      {% if mode == 'register' %}
+      <div class="aw-auth-switch">
+        <a href="/login" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML swap:120ms" class="mdui-btn mdui-ripple mdui-text-color-theme">{{ t('auth.back_to_login') }}</a>
+      </div>
+      {% endif %}
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

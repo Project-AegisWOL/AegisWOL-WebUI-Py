@@ -1,0 +1,66 @@
+<div class="mdui-card mdui-hoverable" id="card-{{ d.id }}">
+  <div class="mdui-card-header">
+    <div class="mdui-card-header-avatar aw-avatar-tint aw-icon-center">
+      <i class="mdui-icon material-icons">{{ d.icon }}</i>
+    </div>
+    <div class="mdui-card-header-title">
+      {{ d.name }}
+      {% if d.group_name %}<span class="aw-badge aw-badge-info mdui-m-l-1">{{ d.group_name }}</span>{% endif %}
+    </div>
+    <div class="mdui-card-header-subtitle mono">{{ server_name }} · {{ d.client_id }}</div>
+  </div>
+  <div class="mdui-card-content mdui-p-t-1">
+    <div class="aw-meta"><span class="mdui-text-color-theme-secondary">{{ t('devices.meta.mac') }}</span><span class="mono">{{ d.mac }}</span></div>
+    <div class="aw-meta"><span class="mdui-text-color-theme-secondary">{{ t('devices.meta.broadcast') }}</span><span class="mono">{{ d.broadcast_ipv4 }}:{{ d.port }}</span></div>
+    <div class="aw-meta"><span class="mdui-text-color-theme-secondary">{{ t('devices.meta.last_woken') }}</span><span id="last-woken-{{ d.id }}" class="mono">{{ fmt_time(d.last_woken_at_ms, t('devices.never_woken')) }}</span></div>
+    {% if d.notes %}<div class="mdui-typo-caption-opacity mdui-m-t-1">{{ d.notes }}</div>{% endif %}
+    <div id="task-box-{{ d.id }}">
+      {% if d.last_task_id and d.last_task_status %}
+        {% set task = {'task_id': d.last_task_id, 'status': d.last_task_status, 'attempt_count': 1 if d.last_task_status == 'ACKED' else 0} %}
+        {% set server_id = d.server_id %}
+        {% set diag = diagnose(task) %}
+        {% include "partials/task_status.html" %}
+      {% endif %}
+    </div>
+  </div>
+  <div class="mdui-card-actions">
+    <button
+      type="button"
+      class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white"
+      hx-post="/devices/{{ d.id }}/wake"
+      hx-target="#task-box-{{ d.id }}"
+      hx-swap="innerHTML"
+      hx-disabled-elt="this"
+    >
+      <i class="mdui-icon mdui-icon-left material-icons">flash_on</i>{{ t('devices.wake_btn') }}
+    </button>
+    <button
+      type="button"
+      class="mdui-btn mdui-btn-icon mdui-ripple mdui-text-color-theme-accent"
+      hx-post="/devices/{{ d.id }}/favorite"
+      hx-target="#card-{{ d.id }}"
+      hx-swap="outerHTML"
+      title="{{ t('devices.favorites_only') }}"
+    >
+      <i class="mdui-icon material-icons">{{ 'star' if d.is_favorite else 'star_border' }}</i>
+    </button>
+    <button
+      type="button"
+      class="mdui-btn mdui-btn-icon mdui-ripple mdui-text-color-theme"
+      @click='openEdit({{ devices_json[d.id] | tojson }})'
+      title="{{ t('devices.edit') }}"
+    >
+      <i class="mdui-icon material-icons">edit</i>
+    </button>
+    <button
+      type="button"
+      class="mdui-btn mdui-btn-icon mdui-ripple mdui-float-right mdui-text-color-red"
+      hx-delete="/devices/{{ d.id }}"
+      hx-target="#card-{{ d.id }}"
+      hx-swap="outerHTML"
+      title="{{ t('devices.delete_btn') }}"
+    >
+      <i class="mdui-icon material-icons">delete</i>
+    </button>
+  </div>
+</div>

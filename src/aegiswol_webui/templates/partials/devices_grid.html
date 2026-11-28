@@ -1,0 +1,19 @@
+<div class="aw-card-grid" id="devices-grid">
+  {% if devices %}
+    {% for d in devices %}
+      {% set server_name = server_map[d.server_id].name if d.server_id in server_map else d.server_id %}
+      {% include "partials/device_card.html" %}
+    {% endfor %}
+  {% else %}
+    <div class="mdui-card mdui-p-a-3 mdui-text-center aw-empty-full" id="devices-empty-state">
+      <i class="mdui-icon material-icons mdui-text-color-theme aw-empty-icon">devices</i>
+      <div class="mdui-typo-title mdui-m-t-1">{{ t('devices.search_empty') if search_query else t('devices.empty_title') }}</div>
+      {% if servers %}
+      <div class="mdui-typo-caption-opacity mdui-m-y-1">{{ t('devices.empty_has_server') }}</div>
+      {% else %}
+      <div class="mdui-typo-caption-opacity mdui-m-y-1">{{ t('devices.empty_desc') }}</div>
+      <a href="/servers" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="#main-content:replace" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-m-t-1">{{ t('devices.go_servers') }}</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>

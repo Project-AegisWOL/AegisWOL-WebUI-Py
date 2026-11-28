@@ -1,0 +1,187 @@
+"""Unit tests for AegisServerClient, validators, redirect blocking, and 4-case EXPIRED diagnostics."""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from aegiswol_webui.aegis_client.client import AegisServerClient
+from aegiswol_webui.aegis_client.diagnostics import diagnose_task
+from aegiswol_webui.aegis_client.validators import (
+    normalize_mac,
+    validate_broadcast_ipv4,
+    validate_client_id,
+    validate_port,
+)
+from aegiswol_webui.config import EgressConfig
+from aegiswol_webui.errors import UpstreamAegisError, ValidationError
+
+
+def test_validators_match_aegiswol_server_rules() -> None:
+    assert validate_client_id("home-router_01") == "home-router_01"
+    with pytest.raises(ValidationError):
+        validate_client_id("UPPERCASE-NOT-ALLOWED")
+
+    assert normalize_mac("AA-BB-CC-DD-EE-FF") == "aa:bb:cc:dd:ee:ff"
+    assert normalize_mac("aabbccddeeff") == "aa:bb:cc:dd:ee:ff"
+    with pytest.raises(ValidationError, match="all zeros"):
+        normalize_mac("00:00:00:00:00:00")
+    with pytest.raises(ValidationError, match="unicast"):
+        normalize_mac("01:00:5e:00:00:01")
+
+    assert validate_broadcast_ipv4("255.255.255.255") == "255.255.255.255"
+    assert validate_broadcast_ipv4("192.168.1.255") == "192.168.1.255"
+    with pytest.raises(ValidationError):
+        validate_broadcast_ipv4("192.168.1.10")
+    with pytest.raises(ValidationError):
+        validate_broadcast_ipv4("127.0.0.255")
+
+    assert validate_port("9") == 9
+    with pytest.raises(ValidationError):
+        validate_port(70000)
+
+
+def test_four_case_expired_diagnostics() -> None:
+    # Case 1: Never polled
+    d1 = diagnose_task(
+        {
+            "status": "EXPIRED",
+            "attempt_count": 0,
+            "last_dispatched_at": None,
+            "late_ack_at": None,
+            "last_failure_code": None,
+        }
+    )
+    assert d1.case_code == "expired_never_polled"
+
+    # Case 2: Local UDP failure on router
+    d2 = diagnose_task(
+        {
+            "status": "EXPIRED",
+            "attempt_count": 2,
+            "last_dispatched_at": "2026-11-26T10:00:05Z",
+            "late_ack_at": None,
+            "last_failure_code": "udp_send_failed",
+        }
+    )
+    assert d2.case_code == "expired_local_udp_failure"
+    assert "udp_send_failed" in d2.headline
+
+    # Case 3: Late ACK arrived after TTL
+    d3 = diagnose_task(
+        {
+            "status": "EXPIRED",
+            "attempt_count": 1,
+            "last_dispatched_at": "2026-11-26T10:00:05Z",
+            "late_ack_at": "2026-11-26T10:01:02Z",
+            "last_failure_code": None,
+        }
+    )
+    assert d3.case_code == "expired_late_ack"
+
+    # Case 4: Packet drop / proxy buffering
+    d4 = diagnose_task(
+        {
+            "status": "EXPIRED",
+            "attempt_count": 3,
+            "last_dispatched_at": "2026-11-26T10:00:05Z",
+            "late_ack_at": None,
+            "last_failure_code": None,
+        }
+    )
+    assert d4.case_code == "expired_dropped_or_proxy_buffered"
+
+    # ACKED physical semantics reminder
+    d_ack = diagnose_task({"status": "ACKED", "attempt_count": 1})
+    assert d_ack.case_code == "acked_confirmed"
+
+
+async def test_aegis_server_client_wake_redirect_block_and_error_translation() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/healthz":
+            return httpx.Response(200, json={"status": "ok"})
+        if request.url.path == "/readyz":
+            return httpx.Response(200, json={"status": "ready"})
+        if request.url.path == "/api/v1/admin/clients":
+            if request.headers.get("authorization") != "Bearer valid-admin-token-123":
+                return httpx.Response(
+                    401,
+                    json={"error": {"code": "unauthorized", "message": "authentication failed"}},
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "clients": [
+                        {
+                            "client_id": "home-router-01",
+                            "description": "Main OpenWrt",
+                            "enabled": True,
+                            "online": True,
+                            "poll_in_progress": True,
+                            "last_seen_at": "2026-11-26T12:00:00Z",
+                            "last_ip": "1.2.3.4",
+                            "pending_task_count": 0,
+                        }
+                    ]
+                },
+            )
+        if request.url.path == "/api/v1/admin/wake":
+            assert "idempotency-key" in request.headers
+            payload = json.loads(request.content.decode("utf-8"))
+            if payload["client_id"] == "redirect-me":
+                return httpx.Response(302, headers={"Location": "http://169.254.169.254/"})
+            return httpx.Response(
+                202,
+                headers={"Idempotency-Replayed": "true"},
+                json={
+                    "task_id": "t-123",
+                    "client_id": payload["client_id"],
+                    "mac": payload["mac"],
+                    "broadcast_ipv4": payload["broadcast_ipv4"],
+                    "port": payload["port"],
+                    "status": "PENDING",
+                    "attempt_count": 0,
+                    "created_at": "2026-11-26T12:00:00Z",
+                    "expires_at": "2026-11-26T12:01:00Z",
+                    "client_online": True,
+                },
+            )
+        return httpx.Response(404, json={"error": {"code": "not_found", "message": "not found"}})
+
+    egress_cfg = EgressConfig(mode="homelab", allow_private_networks=True)
+    client = AegisServerClient(egress_cfg, transport=httpx.MockTransport(handler))
+
+    ok_res = await client.test_connection("https://192.168.1.10", "valid-admin-token-123")
+    assert ok_res.ok is True
+    assert ok_res.total_clients == 1
+    assert ok_res.online_clients == 1
+
+    bad_res = await client.test_connection("https://192.168.1.10", "wrong-token")
+    assert bad_res.ok is False
+    assert bad_res.error_code == "unauthorized"
+
+    task, replayed, idem = await client.create_wake_task(
+        "https://192.168.1.10",
+        "valid-admin-token-123",
+        client_id="home-router-01",
+        mac="AA-BB-CC-DD-EE-FF",
+        broadcast_ipv4="192.168.1.255",
+        port=9,
+        ttl_seconds=60,
+    )
+    assert task["task_id"] == "t-123"
+    assert task["mac"] == "aa:bb:cc:dd:ee:ff"
+    assert replayed is True
+    assert len(idem) == 36
+
+    # Redirect must be rejected immediately
+    with pytest.raises(UpstreamAegisError, match="redirect"):
+        await client.create_wake_task(
+            "https://192.168.1.10",
+            "valid-admin-token-123",
+            client_id="redirect-me",
+            mac="AA:BB:CC:DD:EE:FF",
+            broadcast_ipv4="192.168.1.255",
+        )

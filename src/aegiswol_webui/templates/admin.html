@@ -1,0 +1,351 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mdui-typo-headline mdui-m-b-2">{{ t('admin.title') }}</h1>
+<div class="mdui-card mdui-p-a-2 mdui-m-b-2 mdui-typo-body-1">{{ t('admin.isolation_note') }}</div>
+
+<div class="aw-card-grid-3">
+  <div class="mdui-card">
+    <div class="mdui-card-primary"><div class="mdui-card-primary-title">{{ t('admin.theme_card') }}</div></div>
+    <div class="mdui-card-content">
+      <form method="post" action="/admin/theme-palette" hx-boost="true" hx-target="#app-shell" hx-select="#app-shell" hx-swap="outerHTML">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="aw-palette-grid mdui-m-b-2">
+          {% for pid, color in palette_swatches %}
+          <label class="mdui-radio aw-palette-item">
+            <input type="radio" name="ui_palette" value="{{ pid }}" {% if pid == palette %}checked{% endif %}>
+            <i class="mdui-radio-icon"></i>
+            <span class="aw-swatch-dot" style="background:{{ color }};"></span>
+            <span>{{ t('admin.palette.' ~ pid) }}</span>
+          </label>
+          {% endfor %}
+        </div>
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('admin.save_palette') }}</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="mdui-card">
+    <div class="mdui-card-primary"><div class="mdui-card-primary-title">{{ t('admin.policy_card') }}</div></div>
+    <div class="mdui-card-content">
+      <form method="post" action="/admin/registration-mode" hx-post="/admin/registration-mode" hx-swap="none">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="aw-field mdui-m-b-2">
+          <label class="aw-field-label">{{ t('admin.field.reg_mode') }}</label>
+          <select name="registration_mode" class="aw-select">
+            <option value="closed" {% if registration_mode == 'closed' %}selected{% endif %}>{{ t('admin.reg.closed') }}</option>
+            <option value="invite_only" {% if registration_mode == 'invite_only' %}selected{% endif %}>{{ t('admin.reg.invite_only') }}</option>
+            <option value="open" {% if registration_mode == 'open' %}selected{% endif %}>{{ t('admin.reg.open') }}</option>
+          </select>
+        </div>
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('admin.save_policy') }}</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="mdui-card">
+    <div class="mdui-card-primary"><div class="mdui-card-primary-title">{{ t('admin.invite_card') }}</div></div>
+    <div class="mdui-card-content">
+      <form method="post" action="/admin/invites/create" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="mdui-row">
+          <div class="mdui-col-xs-6">
+            <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
+              <label class="mdui-textfield-label">{{ t('admin.field.max_uses') }}</label>
+              <input class="mdui-textfield-input mono" type="number" name="max_uses" value="1" min="1" max="100">
+            </div>
+          </div>
+          <div class="mdui-col-xs-6">
+            <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
+              <label class="mdui-textfield-label">{{ t('admin.field.ttl_hours') }}</label>
+              <input class="mdui-textfield-input mono" type="number" name="ttl_hours" value="72" min="1" max="720">
+            </div>
+          </div>
+        </div>
+        <div class="mdui-textfield mdui-textfield-floating-label">
+          <label class="mdui-textfield-label">{{ t('admin.field.note') }}</label>
+          <input class="mdui-textfield-input" type="text" name="note">
+        </div>
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple mdui-ripple-white">{{ t('admin.generate_invite') }}</button>
+      </form>
+      {% if registration_mode != 'invite_only' %}
+      <p class="mdui-text-color-theme-secondary mdui-m-t-1" style="font-size:12px">{{ t('admin.invite_mode_hint') }}</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="mdui-card mdui-m-t-3" x-data="captchaAdmin($el)">
+  <script type="application/json" data-role="presets">{{ captcha_presets | tojson }}</script>
+  <script type="application/json" data-role="initial">{{ {
+    "enabled": captcha_cfg.enabled,
+    "provider": captcha_cfg.provider,
+    "script_url": captcha_cfg.script_url,
+    "widget_html": captcha_cfg.widget_html,
+    "token_field": captcha_cfg.token_field,
+    "verify_url": captcha_cfg.verify_url,
+    "verify_format": captcha_cfg.verify_format,
+    "verify_options": (captcha_cfg.verify_options | tojson) if captcha_cfg.verify_options else "",
+    "csp_origins": captcha_cfg.csp_origins | join('\n')
+  } | tojson }}</script>
+  <form method="post" action="/admin/captcha" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+    <div class="mdui-card-primary">
+      <div class="aw-card-head-row">
+        <div>
+          <div class="mdui-card-primary-title">{{ t('admin.captcha_card') }}</div>
+          <div class="mdui-card-primary-subtitle">{{ t('admin.captcha_desc') }}</div>
+        </div>
+        <div class="aw-row-gap">
+          <span class="aw-badge aw-badge-ok" x-show="enabled"{% if not captcha_cfg.enabled %} style="display:none"{% endif %}>{{ t('admin.captcha.status_on') }}</span>
+          <span class="aw-badge aw-badge-warn" x-show="!enabled"{% if captcha_cfg.enabled %} style="display:none"{% endif %}>{{ t('admin.captcha.status_off') }}</span>
+          <label class="mdui-switch">
+            <input type="checkbox" name="enabled" value="1" x-model="enabled">
+            <i class="mdui-switch-icon"></i>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="mdui-card-content mdui-p-t-0">
+      <div class="aw-form-grid-2">
+        <div class="aw-field">
+          <label class="aw-field-label">{{ t('admin.captcha.provider') }}</label>
+          <select name="provider" class="aw-select" x-model="provider" @change="applyPreset()">
+            <option value="custom">{{ t('admin.captcha.provider.custom') }}</option>
+            <option value="turnstile">Cloudflare Turnstile</option>
+            <option value="recaptcha_v2">Google reCAPTCHA v2</option>
+            <option value="recaptcha_v3">Google reCAPTCHA v3</option>
+            <option value="hcaptcha">hCaptcha</option>
+            <option value="cap">Cap (cap.js PoW)</option>
+          </select>
+        </div>
+        <div class="aw-field">
+          <label class="aw-field-label">{{ t('admin.captcha.widget_theme') }}</label>
+          <select name="widget_theme" class="aw-select">
+            <option value="auto" {% if captcha_cfg.widget_theme == 'auto' %}selected{% endif %}>{{ t('settings.theme.system') }}</option>
+            <option value="light" {% if captcha_cfg.widget_theme == 'light' %}selected{% endif %}>{{ t('settings.theme.light') }}</option>
+            <option value="dark" {% if captcha_cfg.widget_theme == 'dark' %}selected{% endif %}>{{ t('settings.theme.dark') }}</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="aw-field">
+        <span class="aw-field-label">{{ t('admin.captcha.scopes') }}</span>
+        <div class="aw-check-row">
+          {% for sc in captcha_scope_list %}
+          <label class="mdui-checkbox">
+            <input type="checkbox" name="scopes" value="{{ sc }}" {% if sc in captcha_cfg.scopes %}checked{% endif %}>
+            <i class="mdui-checkbox-icon"></i>
+            {{ t('admin.captcha.scope.' ~ sc) }}
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="aw-form-grid-3">
+        <div class="mdui-textfield">
+          <label class="mdui-textfield-label">Site Key</label>
+          <input class="mdui-textfield-input mono" type="text" name="site_key" value="{{ captcha_cfg.site_key }}" placeholder="0x4AAA... / 6Le...">
+        </div>
+        <div class="mdui-textfield">
+          <label class="mdui-textfield-label">
+            Secret Key
+            {% if captcha_cfg.secret_hint %}<span class="aw-badge aw-badge-ok mdui-m-l-1">{{ captcha_cfg.secret_hint }}</span>{% endif %}
+          </label>
+          <input class="mdui-textfield-input mono" type="password" name="secret_key" autocomplete="new-password" placeholder="{{ t('admin.captcha.secret_keep_hint') }}">
+        </div>
+        <div class="mdui-textfield">
+          <label class="mdui-textfield-label">{{ t('admin.captcha.api_endpoint') }}</label>
+          <input class="mdui-textfield-input mono" type="text" name="api_endpoint" value="{{ captcha_cfg.api_endpoint }}" placeholder="https://cap.example.com/<site_key>/">
+        </div>
+      </div>
+
+      <div class="aw-expand-bar">
+        <button type="button" class="mdui-btn mdui-ripple mdui-text-color-theme" @click="showAdvanced = !showAdvanced">
+          <i class="mdui-icon material-icons mdui-icon-left" x-text="showAdvanced ? 'expand_less' : 'tune'">tune</i>
+          {{ t('admin.captcha.advanced_toggle') }}
+        </button>
+        {% if captcha_cfg.source == 'db' and captcha_cfg.secret_hint %}
+        <label class="mdui-checkbox">
+          <input type="checkbox" name="clear_secret" value="1"><i class="mdui-checkbox-icon"></i>
+          {{ t('admin.captcha.clear_secret') }}
+        </label>
+        {% endif %}
+      </div>
+
+      <div x-show="showAdvanced"{% if captcha_cfg.provider != 'custom' %} style="display:none"{% endif %} class="mdui-p-t-1">
+        <div class="aw-form-grid-2">
+          <div class="mdui-textfield">
+            <label class="mdui-textfield-label">{{ t('admin.captcha.script_url') }}</label>
+            <input class="mdui-textfield-input mono" type="text" name="script_url" x-model="script_url">
+          </div>
+          <div class="mdui-textfield">
+            <label class="mdui-textfield-label">{{ t('admin.captcha.token_field') }}</label>
+            <input class="mdui-textfield-input mono" type="text" name="token_field" x-model="token_field">
+          </div>
+          <div class="mdui-textfield">
+            <label class="mdui-textfield-label">{{ t('admin.captcha.verify_url') }}</label>
+            <input class="mdui-textfield-input mono" type="text" name="verify_url" x-model="verify_url">
+          </div>
+          <div class="aw-field">
+            <label class="aw-field-label">{{ t('admin.captcha.verify_format') }}</label>
+            <select name="verify_format" class="aw-select" x-model="verify_format">
+              <option value="form">form (application/x-www-form-urlencoded)</option>
+              <option value="json">json (application/json)</option>
+              <option value="query">query (URL params)</option>
+            </select>
+          </div>
+        </div>
+        <div class="mdui-textfield">
+          <label class="mdui-textfield-label">{{ t('admin.captcha.widget_html') }}</label>
+          <textarea class="mdui-textfield-input mono" rows="2" name="widget_html" x-model="widget_html"></textarea>
+          <div class="mdui-textfield-helper">{{ t('admin.captcha.widget_placeholders') }}</div>
+        </div>
+        <div class="aw-form-grid-2">
+          <div class="mdui-textfield">
+            <label class="mdui-textfield-label">{{ t('admin.captcha.verify_options') }}</label>
+            <textarea class="mdui-textfield-input mono" rows="2" name="verify_options" x-model="verify_options" placeholder='{"min_score": 0.5, "secret_header": "X-API-Key", "success_path": "success", "fail_open": false}'></textarea>
+          </div>
+          <div class="mdui-textfield">
+            <label class="mdui-textfield-label">{{ t('admin.captcha.csp_origins') }}</label>
+            <textarea class="mdui-textfield-input mono" rows="2" name="csp_origins" x-model="csp_origins" placeholder="https://challenges.cloudflare.com"></textarea>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="aw-card-actions-bar">
+      <div class="aw-row-gap">
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">
+          {{ t('admin.captcha.save_btn') }}
+        </button>
+        <button type="button" class="mdui-btn mdui-ripple" @click="applyPreset()">
+          {{ t('admin.captcha.apply_preset') }}
+        </button>
+      </div>
+      {% if captcha_cfg.source in ['db', 'db_invalid'] %}
+      <button
+        type="button"
+        class="mdui-btn mdui-ripple mdui-text-color-red"
+        hx-post="/admin/captcha/reset"
+        hx-target="#main-content"
+        hx-select="#main-content"
+        hx-swap="outerHTML"
+      >
+        {{ t('admin.captcha.reset_btn') }}
+      </button>
+      {% endif %}
+    </div>
+  </form>
+  <div class="aw-card-footnote mono">{{ t('admin.captcha.recovery_tip') }}</div>
+</div>
+
+<div class="mdui-card mdui-m-t-3">
+  <div class="mdui-card-primary">
+    <div class="mdui-card-primary-title">{{ t('admin.footer_card') }}</div>
+    <div class="mdui-card-primary-subtitle">{{ t('admin.footer_desc') }}</div>
+  </div>
+  <form method="post" action="/admin/footer" hx-boost="true" hx-target="#app-shell" hx-select="#app-shell" hx-swap="outerHTML">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="mdui-card-content mdui-p-t-0">
+      <div class="mdui-textfield">
+        <label class="mdui-textfield-label">{{ t('admin.footer.text') }}</label>
+        <input class="mdui-textfield-input" type="text" name="footer_text" value="{{ footer_text }}" maxlength="240" placeholder="{{ t('admin.footer.text_placeholder') }}">
+      </div>
+      <div class="mdui-textfield">
+        <label class="mdui-textfield-label">{{ t('admin.footer.links') }}</label>
+        <textarea class="mdui-textfield-input mono" rows="3" name="footer_links" placeholder="Docs | https://example.com/docs">{{ footer_links_text }}</textarea>
+        <div class="mdui-textfield-helper">{{ t('admin.footer.links_hint') }}</div>
+      </div>
+    </div>
+    <div class="aw-card-actions-bar">
+      <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">
+        {{ t('admin.footer.save_btn') }}
+      </button>
+      {% if footer_source == 'db' %}
+      <button
+        type="button"
+        hx-post="/admin/footer/reset"
+        hx-target="#app-shell"
+        hx-select="#app-shell"
+        hx-swap="outerHTML"
+        class="mdui-btn mdui-ripple mdui-text-color-red"
+      >
+        {{ t('admin.footer.reset_btn') }}
+      </button>
+      {% endif %}
+    </div>
+  </form>
+</div>
+
+<h2 class="mdui-typo-title mdui-m-t-4 mdui-m-b-2">{{ t('admin.invites_title') }}</h2>
+<div class="mdui-table-fluid">
+  <table class="mdui-table">
+    <thead>
+      <tr>
+        <th>{{ t('admin.col.code') }}</th>
+        <th>{{ t('admin.field.note') }}</th>
+        <th>{{ t('admin.col.uses') }}</th>
+        <th>{{ t('admin.col.expires') }}</th>
+        <th>{{ t('routers.col.status') }}</th>
+        <th>{{ t('settings.col.action') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for inv in invites %}
+      <tr>
+        <td class="mono">{{ inv.code_preview }}</td>
+        <td>{{ inv.note or '—' }}</td>
+        <td class="mono">{{ inv.use_count }} / {{ inv.max_uses }}</td>
+        <td class="mono">{{ fmt_time(inv.expires_at_ms) }}</td>
+        <td><span class="aw-badge {{ 'aw-badge-err' if inv.revoked else 'aw-badge-ok' }}">{{ t('admin.status.revoked') if inv.revoked else t('admin.status.active') }}</span></td>
+        <td>
+          {% if not inv.revoked %}
+          <form method="post" action="/admin/invites/{{ inv.id }}/revoke" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" class="aw-m-0">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="mdui-btn mdui-ripple mdui-text-color-red">{{ t('admin.revoke_btn') }}</button>
+          </form>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6">{{ t('admin.invites_empty') }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<h2 class="mdui-typo-title mdui-m-t-4 mdui-m-b-2">{{ t('admin.users_title') }}</h2>
+<div class="mdui-table-fluid">
+  <table class="mdui-table">
+    <thead>
+      <tr>
+        <th>{{ t('admin.col.user') }}</th>
+        <th>{{ t('admin.col.role') }}</th>
+        <th>{{ t('routers.col.status') }}</th>
+        <th>{{ t('admin.col.last_login') }}</th>
+        <th>{{ t('settings.col.action') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in all_users %}
+      <tr>
+        <td><strong>{{ u.username }}</strong> ({{ u.display_name }})</td>
+        <td>{{ t('role.' ~ u.role) }}</td>
+        <td><span class="aw-badge {{ 'aw-badge-ok' if u.is_active else 'aw-badge-warn' }}">{{ t('admin.status.active') if u.is_active else t('admin.status.disabled') }}</span></td>
+        <td class="mono">{{ fmt_time(u.last_login_at_ms) }}</td>
+        <td>
+          {% if u.id != user.id %}
+          <form method="post" action="/admin/users/{{ u.id }}/toggle-active" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" class="aw-m-0">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="mdui-btn mdui-ripple">{{ t('admin.disable_user') if u.is_active else t('admin.enable_user') }}</button>
+          </form>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

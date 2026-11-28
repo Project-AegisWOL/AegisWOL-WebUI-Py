@@ -1,0 +1,281 @@
+{% extends "base.html" %}
+{% macro device_fields(mode) %}
+{% set is_edit = (mode == 'edit') %}
+<div class="mdui-row">
+  <div class="mdui-col-sm-6">
+    <div class="aw-field">
+      <label class="aw-field-label">{{ t('devices.field.server') }}</label>
+      <select name="server_id" class="aw-select"{% if is_edit %} x-model="edit.server_id"{% endif %} @change="fetchRouters($event.target.value)" required>
+        {% for s in servers %}
+        <option value="{{ s.id }}"{% if not is_edit and ((selected_server_id and selected_server_id == s.id) or (not selected_server_id and s.is_default)) %} selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="mdui-col-sm-6">
+    <div class="mdui-textfield mdui-textfield-floating-label{% if is_edit %} mdui-textfield-not-empty{% endif %}">
+      <label class="mdui-textfield-label">{{ t('devices.field.client_id') }}</label>
+      <input class="mdui-textfield-input mono" type="text" name="client_id" list="aw-routers-list"{% if is_edit %} x-model="edit.client_id"{% endif %} required>
+    </div>
+    <div class="aw-router-error" x-show="routerError" x-text="routerError" style="display:none"></div>
+  </div>
+</div>
+<div class="mdui-row">
+  <div class="mdui-col-sm-6">
+    <div class="mdui-textfield mdui-textfield-floating-label{% if is_edit %} mdui-textfield-not-empty{% endif %}">
+      <label class="mdui-textfield-label">{{ t('devices.field.name') }}</label>
+      <input class="mdui-textfield-input" type="text" name="name"{% if is_edit %} x-model="edit.name"{% endif %} required>
+    </div>
+  </div>
+  <div class="mdui-col-sm-6">
+    <div class="mdui-textfield mdui-textfield-floating-label{% if is_edit %} mdui-textfield-not-empty{% endif %}">
+      <label class="mdui-textfield-label">{{ t('devices.field.mac') }}</label>
+      <input class="mdui-textfield-input mono" type="text" name="mac"{% if is_edit %} x-model="edit.mac"{% endif %} required>
+    </div>
+  </div>
+</div>
+<div class="mdui-row">
+  <div class="mdui-col-xs-8">
+    <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
+      <label class="mdui-textfield-label">{{ t('devices.field.broadcast') }}</label>
+      <input class="mdui-textfield-input mono" type="text" name="broadcast_ipv4"{% if is_edit %} x-model="edit.broadcast_ipv4"{% else %} value="255.255.255.255"{% endif %} required>
+    </div>
+  </div>
+  <div class="mdui-col-xs-4">
+    <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
+      <label class="mdui-textfield-label">{{ t('devices.field.port') }}</label>
+      <input class="mdui-textfield-input mono" type="number" name="port"{% if is_edit %} x-model="edit.port"{% else %} value="9"{% endif %} min="1" max="65535">
+    </div>
+  </div>
+</div>
+<div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-has-bottom{% if is_edit %} mdui-textfield-not-empty{% endif %}">
+  <label class="mdui-textfield-label">{{ t('devices.field.ttl') }}</label>
+  <input class="mdui-textfield-input mono" type="number" name="ttl_seconds"{% if is_edit %} x-model="edit.ttl_seconds"{% endif %} min="5" max="300">
+  <div class="mdui-textfield-helper">{{ t('devices.field.ttl_hint') }}</div>
+</div>
+<div class="mdui-row">
+  <div class="mdui-col-xs-6">
+    <div class="mdui-textfield mdui-textfield-floating-label">
+      <label class="mdui-textfield-label">{{ t('devices.field.group') }}</label>
+      <input class="mdui-textfield-input" type="text" name="group_name"{% if is_edit %} x-model="edit.group_name"{% endif %}>
+    </div>
+  </div>
+  <div class="mdui-col-xs-6">
+    <div class="aw-field">
+      <label class="aw-field-label">{{ t('devices.field.icon') }}</label>
+      <select name="icon" class="aw-select"{% if is_edit %} x-model="edit.icon"{% endif %}>
+        {% for ic in allowed_icons %}<option value="{{ ic }}">{{ t('icon.' ~ ic) }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+</div>
+<div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-has-bottom">
+  <label class="mdui-textfield-label">{{ t('devices.field.notes') }}</label>
+  <input class="mdui-textfield-input" type="text" name="notes" maxlength="200"{% if is_edit %} x-model="edit.notes"{% endif %}>
+</div>
+<label class="mdui-checkbox mdui-m-t-1">
+  <input type="checkbox" name="is_favorite" value="1"{% if is_edit %} x-model="edit.is_favorite"{% endif %}>
+  <i class="mdui-checkbox-icon"></i>{{ t('devices.field.favorite') }}
+</label>
+{% endmacro %}
+
+{% block content %}
+<div x-data="devicesPage()">
+  <div class="aw-row-between mdui-m-b-2">
+    <h1 class="mdui-typo-headline aw-m-0">{{ t('devices.title') }}</h1>
+    <div class="aw-row-gap">
+      {% if groups %}
+      <form hx-post="/devices/batch-wake" hx-swap="none" hx-disabled-elt="find button[type='submit']" class="aw-inline-form">
+        <select name="group_name" class="aw-select aw-select-inline">
+          {% for g in groups %}<option value="{{ g }}" {% if g == selected_group %}selected{% endif %}>{{ g }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple mdui-ripple-white">
+          <i class="mdui-icon mdui-icon-left material-icons">flash_on</i>{{ t('devices.batch_wake_group') }}
+        </button>
+      </form>
+      {% endif %}
+      {% if servers %}
+      <button
+        type="button"
+        class="mdui-btn mdui-ripple mdui-text-color-theme"
+        data-aw-dialog="#dlg-quick-wake"
+        @click="syncRoutersFromDialog('dlg-quick-wake')"
+      >
+        <i class="mdui-icon mdui-icon-left material-icons">flash_on</i>{{ t('devices.quick_wake') }}
+      </button>
+      {% endif %}
+      <a href="/devices/export.json" hx-boost="false" download class="mdui-btn mdui-ripple">
+        <i class="mdui-icon mdui-icon-left material-icons">file_download</i>{{ t('devices.export_json') }}
+      </a>
+    </div>
+  </div>
+
+  {% if servers %}
+  <div id="router-pills-bar" hx-get="/ui/router-pills" hx-trigger="load" hx-swap="outerHTML"></div>
+  {% endif %}
+
+  <div
+    class="aw-row-gap mdui-m-b-2"
+    hx-boost="true"
+    hx-target="#main-content"
+    hx-select="#main-content"
+    hx-swap="outerHTML swap:150ms"
+    hx-sync="#main-content:replace"
+  >
+    <a href="/" class="mdui-chip mdui-ripple {% if not selected_server_id and not selected_group and not favorites_only %}mdui-color-theme{% endif %}">
+      <span class="mdui-chip-title">{{ t('devices.all_servers') }}</span>
+    </a>
+    {% for s in servers %}
+    <a href="/?server_id={{ s.id | urlencode }}" class="mdui-chip mdui-ripple {% if selected_server_id == s.id %}mdui-color-theme{% endif %}">
+      <span class="mdui-chip-title">{{ s.name }}</span>
+    </a>
+    {% endfor %}
+    <a href="/?favorites=1" class="mdui-chip mdui-ripple {% if favorites_only %}mdui-color-theme-accent{% endif %}">
+      <span class="mdui-chip-icon"><i class="mdui-icon material-icons">star</i></span>
+      <span class="mdui-chip-title">{{ t('devices.favorites_only') }}</span>
+    </a>
+    {% for g in groups %}
+    <a href="/?group={{ g | urlencode }}" class="mdui-chip mdui-ripple {% if selected_group == g %}mdui-color-theme{% endif %}">
+      <span class="mdui-chip-title">{{ g }}</span>
+    </a>
+    {% endfor %}
+  </div>
+
+  <div class="mdui-textfield mdui-m-b-2 aw-search-box">
+    <i class="mdui-icon material-icons">search</i>
+    <input
+      class="mdui-textfield-input"
+      type="search"
+      name="q"
+      value="{{ search_query }}"
+      placeholder="{{ t('devices.search_placeholder') }}"
+      hx-get="/ui/devices-grid"
+      hx-vals='{{ {"server_id": selected_server_id or "", "group": selected_group or "", "favorites": "1" if favorites_only else ""} | tojson }}'
+      hx-trigger="keyup changed delay:250ms, search"
+      hx-target="#devices-grid"
+      hx-swap="outerHTML"
+      hx-sync="this:replace"
+    >
+  </div>
+
+  {% include "partials/devices_grid.html" %}
+
+  {% if servers %}
+  <button
+    type="button"
+    class="mdui-fab mdui-fab-fixed mdui-color-theme-accent mdui-ripple mdui-ripple-white"
+    data-aw-dialog="#dlg-add-device"
+    @click="syncRoutersFromDialog('dlg-add-device')"
+    title="{{ t('devices.add') }}"
+  >
+    <i class="mdui-icon material-icons">add</i>
+  </button>
+
+  <datalist id="aw-routers-list">
+    <template x-for="r in routers" :key="r.client_id">
+      <option :value="r.client_id" :label="r.client_id + (r.online ? ' (Online)' : ' (Offline)')"></option>
+    </template>
+  </datalist>
+
+  {% set filter_vals = {"filter_server": selected_server_id or "", "filter_group": selected_group or "", "filter_favorites": "1" if favorites_only else "", "filter_q": search_query} %}
+
+  <div class="mdui-dialog" id="dlg-add-device">
+    <div class="mdui-dialog-title">{{ t('devices.add') }}</div>
+    <div class="mdui-dialog-content">
+      <form
+        id="form-add-device"
+        method="post"
+        action="/devices/create"
+        hx-post="/devices/create"
+        hx-target="#devices-grid"
+        hx-swap="outerHTML"
+        hx-disabled-elt="button[form='form-add-device']"
+        hx-vals='{{ filter_vals | tojson }}'
+        @htmx:after-request="closeOnSuccess('dlg-add-device', $el, $event)"
+      >
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {{ device_fields('add') }}
+      </form>
+    </div>
+    <div class="mdui-dialog-actions">
+      <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('devices.cancel_btn') }}</button>
+      <button type="submit" form="form-add-device" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('devices.save_btn') }}</button>
+    </div>
+  </div>
+
+  <div class="mdui-dialog" id="dlg-edit-device">
+    <div class="mdui-dialog-title">{{ t('devices.edit') }}</div>
+    <div class="mdui-dialog-content">
+      <form
+        id="form-edit-device"
+        method="post"
+        action="/devices/update"
+        hx-post="/devices/update"
+        hx-target="#devices-grid"
+        hx-swap="outerHTML"
+        hx-disabled-elt="button[form='form-edit-device']"
+        hx-vals='{{ filter_vals | tojson }}'
+        @htmx:after-request="closeOnSuccess('dlg-edit-device', $el, $event)"
+      >
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="device_id" :value="edit.id">
+        {{ device_fields('edit') }}
+      </form>
+    </div>
+    <div class="mdui-dialog-actions">
+      <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('devices.cancel_btn') }}</button>
+      <button type="submit" form="form-edit-device" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('devices.save_btn') }}</button>
+    </div>
+  </div>
+
+  <div class="mdui-dialog" id="dlg-quick-wake">
+    <div class="mdui-dialog-title">{{ t('devices.quick_wake') }}</div>
+    <div class="mdui-dialog-content">
+      <form
+        id="form-quick-wake"
+        hx-post="/devices/quick-wake"
+        hx-swap="none"
+        hx-disabled-elt="button[form='form-quick-wake']"
+        @htmx:after-request="closeOnSuccess('dlg-quick-wake', null, $event)"
+      >
+        <div class="aw-field">
+          <label class="aw-field-label">{{ t('devices.field.server') }}</label>
+          <select name="server_id" class="aw-select" @change="fetchRouters($event.target.value)" required>
+            {% for s in servers %}
+            <option value="{{ s.id }}" {% if (selected_server_id and selected_server_id == s.id) or (not selected_server_id and s.is_default) %}selected{% endif %}>{{ s.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="mdui-textfield mdui-textfield-floating-label">
+          <label class="mdui-textfield-label">{{ t('devices.field.client_id') }}</label>
+          <input class="mdui-textfield-input mono" type="text" name="client_id" list="aw-routers-list" required>
+        </div>
+        <div class="aw-router-error" x-show="routerError" x-text="routerError" style="display:none"></div>
+        <div class="mdui-textfield mdui-textfield-floating-label">
+          <label class="mdui-textfield-label">{{ t('devices.field.mac') }}</label>
+          <input class="mdui-textfield-input mono" type="text" name="mac" required>
+        </div>
+        <div class="mdui-row">
+          <div class="mdui-col-xs-8">
+            <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
+              <label class="mdui-textfield-label">{{ t('devices.field.broadcast') }}</label>
+              <input class="mdui-textfield-input mono" type="text" name="broadcast_ipv4" value="255.255.255.255" required>
+            </div>
+          </div>
+          <div class="mdui-col-xs-4">
+            <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
+              <label class="mdui-textfield-label">{{ t('devices.field.port') }}</label>
+              <input class="mdui-textfield-input mono" type="number" name="port" value="9" min="1" max="65535">
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="mdui-dialog-actions">
+      <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('devices.cancel_btn') }}</button>
+      <button type="submit" form="form-quick-wake" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple mdui-ripple-white">{{ t('devices.wake_btn') }}</button>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

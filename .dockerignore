@@ -1,0 +1,12 @@
+# Whitelist build context. Local config, credentials, databases and virtualenvs
+# must never be sent to the Docker daemon.
+**
+!Dockerfile
+!pyproject.toml
+!README.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!src/
+!src/**
+**/__pycache__/
+**/*.py[cod]

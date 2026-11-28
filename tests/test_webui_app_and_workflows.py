@@ -1,0 +1,1123 @@
+"""End-to-end tests for AegisWOL WebUI.Py: setup, servers, devices, wake, batch wake, quick wake, export/import, and CLI."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+import httpx
+import yaml
+
+from aegiswol_webui.app import create_app
+from aegiswol_webui.auth.sessions import (
+    LOCALE_COOKIE_NAME,
+    SESSION_COOKIE_NAME,
+    derive_csrf_token,
+)
+from aegiswol_webui.cli import main as cli_main
+from aegiswol_webui.config import (
+    AppConfig,
+    AuthConfig,
+    EgressConfig,
+    SecurityConfig,
+    ServerConfig,
+    UIConfig,
+)
+from aegiswol_webui.crypto.passwords import PasswordHasher
+from aegiswol_webui.crypto.vault import generate_vault_key_b64, parse_master_key
+
+FAST_HASHER = PasswordHasher(memory_cost=8192, iterations=1, lanes=1)
+
+
+def _mock_aegis_server_transport() -> tuple[httpx.MockTransport, list[dict[str, object]]]:
+    woken_requests: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/healthz":
+            return httpx.Response(200, json={"status": "ok"})
+        if request.url.path == "/readyz":
+            return httpx.Response(200, json={"status": "ready"})
+        if request.headers.get("authorization") != "Bearer secret-aegis-admin-token-0001":
+            return httpx.Response(
+                401,
+                json={"error": {"code": "unauthorized", "message": "authentication failed"}},
+            )
+        if request.url.path == "/api/v1/admin/clients":
+            return httpx.Response(
+                200,
+                json={
+                    "clients": [
+                        {
+                            "client_id": "home-router-01",
+                            "description": "Living Room OpenWrt",
+                            "enabled": True,
+                            "online": True,
+                            "poll_in_progress": True,
+                            "last_seen_at": "2026-11-26T12:00:00Z",
+                            "last_ip": "192.168.1.1",
+                            "pending_task_count": 0,
+                        }
+                    ]
+                },
+            )
+        if request.url.path == "/api/v1/admin/wake":
+            payload = json.loads(request.content.decode("utf-8"))
+            woken_requests.append(payload)
+            tid = f"task-{len(woken_requests)}"
+            return httpx.Response(
+                202,
+                json={
+                    "task_id": tid,
+                    "client_id": payload["client_id"],
+                    "mac": payload["mac"],
+                    "broadcast_ipv4": payload["broadcast_ipv4"],
+                    "port": payload["port"],
+                    "status": "PENDING",
+                    "attempt_count": 0,
+                    "created_at": "2026-11-26T12:00:00Z",
+                    "expires_at": "2026-11-26T12:01:00Z",
+                    "client_online": True,
+                },
+            )
+        if request.url.path.startswith("/api/v1/admin/tasks/"):
+            tid = request.url.path.rsplit("/", 1)[-1]
+            return httpx.Response(
+                200,
+                json={
+                    "task_id": tid,
+                    "client_id": "home-router-01",
+                    "mac": "aa:bb:cc:dd:ee:ff",
+                    "broadcast_ipv4": "192.168.1.255",
+                    "port": 9,
+                    "status": "ACKED",
+                    "attempt_count": 1,
+                    "created_at": "2026-11-26T12:00:00Z",
+                    "expires_at": "2026-11-26T12:01:00Z",
+                    "last_dispatched_at": "2026-11-26T12:00:01Z",
+                    "acked_at": "2026-11-26T12:00:02Z",
+                    "late_ack_at": None,
+                    "last_failure_code": None,
+                },
+            )
+        if request.url.path == "/api/v1/admin/tasks":
+            return httpx.Response(
+                200,
+                json={
+                    "tasks": [
+                        {
+                            "task_id": "task-1",
+                            "client_id": "home-router-01",
+                            "mac": "aa:bb:cc:dd:ee:ff",
+                            "broadcast_ipv4": "192.168.1.255",
+                            "port": 9,
+                            "status": "ACKED",
+                            "attempt_count": 1,
+                            "created_at": "2026-11-26T12:00:00Z",
+                            "expires_at": "2026-11-26T12:01:00Z",
+                            "acked_at": "2026-11-26T12:00:02Z",
+                        }
+                    ],
+                    "next_cursor": None,
+                },
+            )
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler), woken_requests
+
+
+async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
+    key = parse_master_key(generate_vault_key_b64())
+    cfg = AppConfig(
+        server=ServerConfig(
+            bind_host="127.0.0.1",
+            port=8090,
+            public_base_url="http://testserver",
+            data_dir=tmp_path / "data",
+        ),
+        security=SecurityConfig(
+            vault_key_file=tmp_path / "vault.key",
+            secure_cookies=False,
+        ),
+        auth=AuthConfig(registration_mode="closed", min_password_length=10),
+        egress=EgressConfig(mode="homelab", allow_private_networks=True),
+        ui=UIConfig(),
+        trusted_proxy_networks=(),
+        vault_primary_key_id="v1",
+        vault_keyring={"v1": key},
+    )
+    mock_transport, woken_requests = _mock_aegis_server_transport()
+    app = create_app(cfg, password_hasher=FAST_HASHER, aegis_transport=mock_transport)
+
+    async with app.router.lifespan_context(app):
+        state = app.state.webui
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+            follow_redirects=False,
+        ) as client:
+            # 1. Health & Vendored MDUI / HTMX / Alpine.js Static Assets
+            assert (await client.get("/healthz")).status_code == 200
+            assert (await client.get("/readyz")).status_code == 200
+            assert (await client.get("/static/app.css")).status_code == 200
+            assert (await client.get("/static/vendor/htmx.min.js")).status_code == 200
+            assert (await client.get("/static/vendor/alpine.min.js")).status_code == 200
+            assert (await client.get("/static/vendor/css/mdui.min.css")).status_code == 200
+
+            # 2. First-run redirects to /setup
+            r_home = await client.get("/")
+            assert r_home.status_code == 303
+            assert r_home.headers["location"] == "/setup"
+
+            # 3. Complete /setup
+            r_setup = await client.post(
+                "/setup",
+                data={
+                    "username": "homelab_admin",
+                    "display_name": "Homelab Admin",
+                    "email": "admin@home.arpa",
+                    "password": "VeryStrongPassword123!",
+                },
+            )
+            assert r_setup.status_code == 303
+            raw_cookie = r_setup.cookies.get(SESSION_COOKIE_NAME)
+            assert raw_cookie
+            client.cookies.set(SESSION_COOKIE_NAME, raw_cookie)
+
+            sess_pair = await state.repo.get_active_session_by_token(raw_cookie)
+            assert sess_pair is not None
+            sess, admin_user = sess_pair
+            csrf = derive_csrf_token(sess.csrf_secret, sess.id)
+
+            # 4. Missing CSRF token on mutating POST must return 403
+            r_no_csrf = await client.post(
+                "/servers/create",
+                data={
+                    "name": "Home Server",
+                    "base_url": "https://192.168.1.10:8443",
+                    "admin_token": "secret-aegis-admin-token-0001",
+                },
+            )
+            assert r_no_csrf.status_code == 403
+
+            # 5. Create AegisWOL Server connection with valid CSRF
+            raw_admin_token = "secret-aegis-admin-token-0001"
+            r_srv = await client.post(
+                "/servers/create",
+                data={
+                    "csrf_token": csrf,
+                    "name": "Home AegisWOL",
+                    "base_url": "https://192.168.1.10:8443",
+                    "admin_token": raw_admin_token,
+                    "default_ttl_seconds": "60",
+                    "tls_verify": "1",
+                    "is_default": "1",
+                },
+            )
+            assert r_srv.status_code == 303
+            servers = await state.repo.list_user_servers(admin_user.id)
+            assert len(servers) == 1
+            srv = servers[0]
+
+            # Verify write-only rule: plaintext Admin Token is NEVER echoed in /servers HTML
+            r_srv_page = await client.get("/servers")
+            assert r_srv_page.status_code == 200
+            assert raw_admin_token not in r_srv_page.text
+            assert "••••0001" in r_srv_page.text
+
+            # 6. Test Connection endpoint via HTMX (partial response + HX-Trigger toast)
+            r_test = await client.post(
+                f"/servers/{srv.id}/test",
+                headers={"HX-Request": "true", "X-CSRF-Token": csrf},
+            )
+            assert r_test.status_code == 200
+            assert "HX-Trigger" in r_test.headers
+            assert "aw-badge-ok" in r_test.text
+
+            # 7. Create two devices in group "NAS-Cluster"
+            for idx, mac in enumerate(("AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"), start=1):
+                r_dev = await client.post(
+                    "/devices/create",
+                    data={
+                        "csrf_token": csrf,
+                        "server_id": srv.id,
+                        "client_id": "home-router-01",
+                        "name": f"Synology-{idx}",
+                        "mac": mac,
+                        "broadcast_ipv4": "192.168.1.255",
+                        "port": "9",
+                        "group_name": "NAS-Cluster",
+                        "icon": "storage",
+                        "is_favorite": "1",
+                    },
+                )
+                assert r_dev.status_code == 303
+
+            devices = await state.repo.list_user_devices(admin_user.id)
+            assert len(devices) == 2
+
+            # 8. Single device Wake via HTMX (zero reload, returns live-polling task widget)
+            r_wake = await client.post(
+                f"/devices/{devices[0].id}/wake",
+                headers={"HX-Request": "true", "X-CSRF-Token": csrf},
+            )
+            assert r_wake.status_code == 200
+            assert 'hx-trigger="every 1.5s"' in r_wake.text
+            assert len(woken_requests) == 1
+            assert woken_requests[0]["mac"] == "aa:bb:cc:dd:ee:01"
+
+            r_poll = await client.get(f"/ui/tasks/{srv.id}/task-1/poll")
+            assert r_poll.status_code == 200
+            assert "ACKED" in r_poll.text
+            assert 'hx-trigger="every 1.5s"' not in r_poll.text
+
+            # 9. Batch Wake by Group ("NAS-Cluster") wakes both devices concurrently
+            r_batch = await client.post(
+                "/devices/batch-wake",
+                data={"csrf_token": csrf, "group_name": "NAS-Cluster"},
+            )
+            assert r_batch.status_code == 303
+            assert len(woken_requests) == 3
+
+            # 10. Quick Wake (ad-hoc wake without bookmarking)
+            r_quick = await client.post(
+                "/devices/quick-wake",
+                data={
+                    "csrf_token": csrf,
+                    "server_id": srv.id,
+                    "client_id": "home-router-01",
+                    "mac": "12:34:56:78:9A:BC",
+                    "broadcast_ipv4": "192.168.1.255",
+                    "port": "9",
+                },
+            )
+            assert r_quick.status_code == 303
+            assert len(woken_requests) == 4
+            assert woken_requests[-1]["mac"] == "12:34:56:78:9a:bc"
+
+            # 11. Export devices JSON (strictly no token!) & re-import
+            r_exp = await client.get("/devices/export.json")
+            assert r_exp.status_code == 200
+            assert raw_admin_token not in r_exp.text
+            exp_data = r_exp.json()
+            assert len(exp_data["devices"]) == 2
+
+            r_imp = await client.post(
+                "/devices/import",
+                data={
+                    "csrf_token": csrf,
+                    "server_id": srv.id,
+                    "json_payload": json.dumps(
+                        {
+                            "devices": [
+                                {
+                                    "name": "Imported Workstation",
+                                    "client_id": "home-router-01",
+                                    "mac": "10:20:30:40:50:60",
+                                    "broadcast_ipv4": "192.168.1.255",
+                                    "port": 9,
+                                }
+                            ]
+                        }
+                    ),
+                },
+            )
+            assert r_imp.status_code == 303
+            assert len(await state.repo.list_user_devices(admin_user.id)) == 3
+
+            # 12. Appearance is rendered by the server: no shell swapping, no optimistic patches
+            assert admin_user.theme_preference == "system"
+            r_home_html = (await client.get("/")).text
+            assert 'data-theme="system"' in r_home_html
+            assert 'data-palette="sakura"' in r_home_html
+            assert 'id="main-content"' in r_home_html and "hx-history-elt" in r_home_html
+            assert 'action="/settings/quick-theme"' in r_home_html
+            assert 'href="/?lang=en-US"' in r_home_html
+            assert "applyPalette(" not in r_home_html and "cycleTheme(" not in r_home_html
+
+            # Switch instance palette via a normal form POST and verify an invalid id is rejected
+            r_pal = await client.post(
+                "/admin/theme-palette",
+                data={"csrf_token": csrf, "ui_palette": "violet"},
+            )
+            assert r_pal.status_code == 303
+            assert 'data-palette="violet"' in (await client.get("/")).text
+            r_bad_pal = await client.post(
+                "/admin/theme-palette",
+                data={"ui_palette": "deep-orange"},
+                headers={"HX-Request": "true", "X-CSRF-Token": csrf},
+            )
+            assert r_bad_pal.status_code == 204 and r_bad_pal.headers.get("X-AW-Error") == "1"
+            assert 'data-palette="violet"' in (await client.get("/")).text
+
+            # AppBar button cycles the stored preference and returns to the current page
+            r_qt = await client.post(
+                "/settings/quick-theme",
+                data={"csrf_token": csrf, "return_to": "/tasks"},
+            )
+            assert r_qt.status_code == 303 and r_qt.headers["location"] == "/tasks"
+            assert 'data-theme="dark"' in (await client.get("/")).text
+
+            # Language switch is a plain link; it changes the current page and a
+            # cookie only. A GET must not mutate the stored user profile.
+            r_lang = await client.get("/settings?lang=en-US")
+            assert '<html lang="en-US">' in r_lang.text
+            assert 'value="en-US" selected' in r_lang.text
+            assert client.cookies.get(LOCALE_COOKIE_NAME) == "en-US"
+            refreshed = await state.repo.get_user_by_id(admin_user.id)
+            assert refreshed is not None
+            assert refreshed.locale_preference == "zh-CN"
+            assert refreshed.theme_preference == "dark"
+
+            r_routers = await client.get("/routers")
+            assert r_routers.status_code == 200
+            assert "2026-11-26 12:00:00 UTC" in r_routers.text
+            assert "2026-11-26T12:00:00Z" not in r_routers.text
+
+            r_tasks = await client.get("/tasks")
+            assert r_tasks.status_code == 200
+            assert "2026-11-26 12:00:00 UTC" in r_tasks.text
+            assert "2026-11-26T12:00:00Z" not in r_tasks.text
+            assert "ACKED (ACKED)" not in r_tasks.text
+            assert "EXPIRED (EXPIRED)" not in r_tasks.text
+            r_settings = await client.get("/settings")
+            assert r_settings.status_code == 200
+            # Prefilled MDUI floating labels must be lifted server-side, not only by JS.
+            assert re.search(
+                r'class="[^"]*mdui-textfield-not-empty[^"]*"[^>]*>\s*'
+                r'<label class="mdui-textfield-label">Display Name</label>\s*'
+                r'<input[^>]*name="display_name" value="Homelab Admin"',
+                r_settings.text,
+            )
+            assert (await client.get("/admin")).status_code == 200
+
+
+def test_cli_commands_and_vault_rotation(tmp_path: Path, monkeypatch: object) -> None:
+    # Place test data_dir outside /tmp check by using a workspace-local temporary dir or patching _check_not_temp_dir
+    import aegiswol_webui.config as cfg_mod
+
+    monkeypatch.setattr(cfg_mod, "_check_not_temp_dir", lambda *a, **kw: None)  # type: ignore[attr-defined]
+
+    cfg_path = tmp_path / "config.yaml"
+    data_dir = tmp_path / "webui_data"
+    vault_file = tmp_path / "vault.key"
+    cfg_dict = {
+        "server": {
+            "bind_host": "127.0.0.1",
+            "port": 8090,
+            "public_base_url": "https://wol-ui.example.com",
+            "data_dir": str(data_dir),
+        },
+        "security": {
+            "vault_key_file": str(vault_file),
+        },
+    }
+    cfg_path.write_text(yaml.safe_dump(cfg_dict), encoding="utf-8")
+    os.chmod(cfg_path, 0o600)
+
+    assert cli_main(["gen-vault-key"]) == 0
+    assert cli_main(["check-config", "--config", str(cfg_path)]) == 0
+    assert (
+        cli_main(
+            [
+                "create-admin",
+                "--config",
+                str(cfg_path),
+                "--username",
+                "cli_admin",
+                "--password",
+                "CliStrongPassword123!",
+            ]
+        )
+        == 0
+    )
+    assert (
+        cli_main(
+            [
+                "create-invite",
+                "--config",
+                str(cfg_path),
+                "--max-uses",
+                "2",
+                "--note",
+                "CLI invite",
+            ]
+        )
+        == 0
+    )
+    assert cli_main(["rotate-vault-key", "--config", str(cfg_path)]) == 0
+
+
+async def test_bugfix_regressions_xss_filters_polling_import_and_sessions(tmp_path: Path) -> None:
+    """Regression coverage for XSS escaping, filter-preserving search, safe poll errors, atomic import, and session revocation."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path in {"/healthz", "/readyz"}:
+            return httpx.Response(200, json={"status": "ok"})
+        if request.url.path == "/api/v1/admin/clients":
+            if request.headers.get("authorization") == "Bearer xss-trigger-token-0001":
+                return httpx.Response(
+                    500,
+                    json={
+                        "error": {
+                            "code": "boom",
+                            "message": "<script>alert(1)</script>",
+                        }
+                    },
+                )
+            return httpx.Response(200, json={"clients": []})
+        if request.url.path.startswith("/api/v1/admin/tasks/"):
+            return httpx.Response(
+                404, json={"error": {"code": "task_not_found", "message": "gone"}}
+            )
+        return httpx.Response(404)
+
+    key = parse_master_key(generate_vault_key_b64())
+    cfg = AppConfig(
+        server=ServerConfig(
+            bind_host="127.0.0.1",
+            port=8090,
+            public_base_url="http://testserver",
+            data_dir=tmp_path / "data",
+        ),
+        security=SecurityConfig(vault_key_file=tmp_path / "vault.key", secure_cookies=False),
+        auth=AuthConfig(registration_mode="open", min_password_length=10),
+        egress=EgressConfig(mode="homelab", allow_private_networks=True),
+        ui=UIConfig(),
+        trusted_proxy_networks=(),
+        vault_primary_key_id="v1",
+        vault_keyring={"v1": key},
+    )
+    app = create_app(cfg, password_hasher=FAST_HASHER, aegis_transport=httpx.MockTransport(handler))
+
+    async with app.router.lifespan_context(app):
+        st = app.state.webui
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+            follow_redirects=False,
+        ) as client:
+            r_setup = await client.post(
+                "/setup",
+                data={
+                    "username": "admin1",
+                    "display_name": "Admin One",
+                    "email": "one@example.com",
+                    "password": "StrongPassword123!",
+                },
+            )
+            assert r_setup.status_code == 303
+            ck = r_setup.cookies.get(SESSION_COOKIE_NAME)
+            assert ck
+            client.cookies.set(SESSION_COOKIE_NAME, ck)
+            sp = await st.repo.get_active_session_by_token(ck)
+            assert sp is not None
+            sess, admin_user = sp
+            csrf = derive_csrf_token(sess.csrf_secret, sess.id)
+
+            # Create a second user so we can test duplicate email handling in /settings/profile
+            await st.repo.create_user(
+                username="other",
+                display_name="Other",
+                password_hash=FAST_HASHER.hash_password("OtherPassword123!"),
+                role="user",
+                email="taken@example.com",
+            )
+            r_dup_email = await client.post(
+                "/settings/profile",
+                data={
+                    "csrf_token": csrf,
+                    "display_name": "Admin One",
+                    "email": "taken@example.com",
+                    "theme_preference": "dark",
+                    "locale_preference": "en-US",
+                },
+            )
+            assert r_dup_email.status_code == 303
+            assert "/settings" in r_dup_email.headers["location"]
+
+            # Create two servers (one returns XSS payload on /test)
+            for name, tok in (
+                ("Srv-A", "valid-token-aaaa-0001"),
+                ("Srv-B", "xss-trigger-token-0001"),
+            ):
+                r_c = await client.post(
+                    "/servers/create",
+                    data={
+                        "csrf_token": csrf,
+                        "name": name,
+                        "base_url": "https://192.168.1.10:8443",
+                        "admin_token": tok,
+                        "default_ttl_seconds": "60",
+                        "tls_verify": "1",
+                    },
+                )
+                assert r_c.status_code == 303
+
+            srvs = await st.repo.list_user_servers(admin_user.id)
+            srv_a = next(s for s in srvs if s.name == "Srv-A")
+            srv_b = next(s for s in srvs if s.name == "Srv-B")
+
+            # 1. XSS escaping in /servers/{id}/test HTMX HTML response
+            r_xss = await client.post(
+                f"/servers/{srv_b.id}/test",
+                headers={"HX-Request": "true", "X-CSRF-Token": csrf},
+            )
+            assert r_xss.status_code == 200
+            assert "<script>" not in r_xss.text
+            assert "&lt;script&gt;alert(1)&lt;/script&gt;" in r_xss.text
+
+            # 2. Server update rejects short replacement token (<8 chars)
+            r_short_tok = await client.post(
+                f"/servers/{srv_a.id}/update",
+                data={
+                    "csrf_token": csrf,
+                    "name": "Srv-A",
+                    "base_url": srv_a.base_url,
+                    "admin_token": "abc",
+                },
+                headers={"HX-Request": "true"},
+            )
+            assert r_short_tok.status_code == 204
+            assert r_short_tok.headers.get("X-AW-Error") == "1"
+
+            # 3. Poll error stops infinite 1.5s polling instead of 204 error loop
+            r_poll_err = await client.get(f"/ui/tasks/{srv_a.id}/missing-task/poll")
+            assert r_poll_err.status_code == 200
+            assert 'hx-trigger="every 1.5s"' not in r_poll_err.text
+            assert "aw-badge-err" in r_poll_err.text
+
+            # 4. Malformed JSON and atomic import validation
+            r_bad_json = await client.post(
+                "/devices/import",
+                data={"csrf_token": csrf, "server_id": srv_a.id, "json_payload": "{not-json"},
+                headers={"HX-Request": "true"},
+            )
+            assert r_bad_json.status_code == 204
+            assert r_bad_json.headers.get("X-AW-Error") == "1"
+
+            r_partial = await client.post(
+                "/devices/import",
+                data={
+                    "csrf_token": csrf,
+                    "server_id": srv_a.id,
+                    "json_payload": json.dumps(
+                        {
+                            "devices": [
+                                {"name": "Good", "client_id": "r1", "mac": "aa:bb:cc:dd:ee:01"},
+                                {"name": "Bad", "client_id": "r1", "mac": "not-a-mac"},
+                            ]
+                        }
+                    ),
+                },
+                headers={"HX-Request": "true"},
+            )
+            assert r_partial.status_code == 204
+            assert len(await st.repo.list_user_devices(admin_user.id)) == 0
+
+            # 5. Devices grid preserves server_id filter and escapes SQLite LIKE wildcards
+            await st.repo.create_device(
+                user_id=admin_user.id,
+                server_id=srv_a.id,
+                client_id="r1",
+                name="Box_100%",
+                icon="computer",
+                mac="aa:bb:cc:dd:ee:11",
+                broadcast_ipv4="192.168.1.255",
+            )
+            await st.repo.create_device(
+                user_id=admin_user.id,
+                server_id=srv_b.id,
+                client_id="r2",
+                name="OtherBox",
+                icon="computer",
+                mac="aa:bb:cc:dd:ee:22",
+                broadcast_ipv4="192.168.1.255",
+            )
+            r_grid = await client.get(f"/ui/devices-grid?server_id={srv_a.id}&q=Box")
+            assert r_grid.status_code == 200
+            assert "Box_100%" in r_grid.text
+            assert "OtherBox" not in r_grid.text
+
+            r_like = await client.get("/ui/devices-grid?q=%25")
+            assert "Box_100%" in r_like.text
+            assert "OtherBox" not in r_like.text
+
+            # 6. Devices HTML uses AwDialog, hx-history-elt, hx-sync replace, and preserves server_id in lang link
+            r_dev_html = (await client.get(f"/?server_id={srv_a.id}")).text
+            assert "hx-history-elt" in r_dev_html
+            assert 'hx-sync="#main-content:replace"' in r_dev_html
+            assert 'data-aw-dialog="#dlg-add-device"' in r_dev_html
+            assert 'mdui-dialog="' not in r_dev_html
+            assert f"server_id={srv_a.id}" in r_dev_html and "lang=en-US" in r_dev_html
+
+            # 7. Malformed invite integer returns clean ValidationError (no 500)
+            r_bad_inv = await client.post(
+                "/admin/invites/create",
+                data={"csrf_token": csrf, "max_uses": "not-an-int", "ttl_hours": "24"},
+                headers={"HX-Request": "true"},
+            )
+            assert r_bad_inv.status_code == 204
+            assert r_bad_inv.headers.get("X-AW-Error") == "1"
+
+            # 8. Revoking current session via HTMX returns HX-Redirect: /login and clears cookie
+            r_rev_self = await client.post(
+                f"/settings/sessions/{sess.id}/revoke",
+                headers={"HX-Request": "true", "X-CSRF-Token": csrf},
+            )
+            assert r_rev_self.status_code == 204
+            assert r_rev_self.headers.get("HX-Redirect") == "/login"
+
+
+async def test_device_edit_updates_in_place_without_legacy_paths(tmp_path: Path) -> None:
+    key = parse_master_key(generate_vault_key_b64())
+    cfg = AppConfig(
+        server=ServerConfig(
+            bind_host="127.0.0.1",
+            port=8090,
+            public_base_url="http://testserver",
+            data_dir=tmp_path / "data",
+        ),
+        security=SecurityConfig(vault_key_file=tmp_path / "vault.key", secure_cookies=False),
+        auth=AuthConfig(registration_mode="closed", min_password_length=10),
+        egress=EgressConfig(mode="homelab", allow_private_networks=True),
+        ui=UIConfig(),
+        trusted_proxy_networks=(),
+        vault_primary_key_id="v1",
+        vault_keyring={"v1": key},
+    )
+    transport, _ = _mock_aegis_server_transport()
+    app = create_app(cfg, password_hasher=FAST_HASHER, aegis_transport=transport)
+
+    async with app.router.lifespan_context(app):
+        state = app.state.webui
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            r_setup = await client.post(
+                "/setup",
+                data={
+                    "username": "editor",
+                    "display_name": "Editor",
+                    "password": "StrongPassword123!",
+                },
+            )
+            assert r_setup.status_code == 303
+            cookie = r_setup.cookies.get(SESSION_COOKIE_NAME) or ""
+            pair = await state.repo.get_active_session_by_token(cookie)
+            assert pair is not None
+            sess, user = pair
+            csrf = derive_csrf_token(sess.csrf_secret, sess.id)
+
+            servers = []
+            for idx, url in enumerate(
+                ("https://192.168.1.10:8443", "https://192.168.1.11:8443"), start=1
+            ):
+                assert (
+                    await client.post(
+                        "/servers/create",
+                        data={
+                            "csrf_token": csrf,
+                            "name": f"Srv-{idx}",
+                            "base_url": url,
+                            "admin_token": "secret-aegis-admin-token-0001",
+                            "default_ttl_seconds": "60",
+                        },
+                    )
+                ).status_code == 303
+            servers = await state.repo.list_user_servers(user.id)
+            assert len(servers) == 2
+            srv_a, srv_b = servers[0], servers[1]
+
+            assert (
+                await client.post(
+                    "/devices/create",
+                    data={
+                        "csrf_token": csrf,
+                        "server_id": srv_a.id,
+                        "client_id": "router-01",
+                        "name": "Old Name",
+                        "mac": "AA:BB:CC:DD:EE:01",
+                        "broadcast_ipv4": "192.168.1.255",
+                        "port": "9",
+                        "ttl_seconds": "30",
+                        "group_name": "OLD",
+                        "icon": "storage",
+                        "notes": "before",
+                        "is_favorite": "1",
+                    },
+                )
+            ).status_code == 303
+            devices = await state.repo.list_user_devices(user.id)
+            assert len(devices) == 1
+            dev = devices[0]
+            created_at = dev.created_at_ms
+            await state.repo.record_device_wake(
+                user.id, dev.id, task_id="stale-task", status="ACKED"
+            )
+
+            page = (await client.get("/")).text
+            assert 'id="dlg-edit-device"' in page and 'name="device_id"' in page
+            assert "@click='openEdit(" in page and "hx-history-elt" in page
+
+            update = {
+                "csrf_token": csrf,
+                "device_id": dev.id,
+                "server_id": srv_b.id,
+                "client_id": "router-02",
+                "name": "New Name",
+                "mac": "AA:BB:CC:DD:EE:99",
+                "broadcast_ipv4": "192.168.2.255",
+                "port": "7",
+                "ttl_seconds": "",
+                "group_name": "NEW",
+                "icon": "tv",
+                "notes": "after",
+                "filter_group": "OLD",
+            }
+            assert (await client.post("/devices/update", data=update)).status_code == 303
+            updated = await state.repo.get_user_device(user.id, dev.id)
+            assert updated is not None
+            assert (updated.server_id, updated.client_id, updated.name) == (
+                srv_b.id,
+                "router-02",
+                "New Name",
+            )
+            assert (updated.mac, updated.broadcast_ipv4, updated.port) == (
+                "aa:bb:cc:dd:ee:99",
+                "192.168.2.255",
+                7,
+            )
+            assert (updated.ttl_seconds, updated.group_name, updated.icon, updated.notes) == (
+                None,
+                "NEW",
+                "tv",
+                "after",
+            )
+            assert not updated.is_favorite
+            assert updated.last_task_id is None and updated.last_task_status is None
+            assert updated.created_at_ms == created_at
+            assert len(await state.repo.list_user_devices(user.id)) == 1
+
+            # HTMX edits refresh the filtered grid and toast once, without re-creating a device
+            await state.repo.record_device_wake(user.id, dev.id, task_id="old-task", status="ACKED")
+            r_htmx = await client.post(
+                "/devices/update",
+                data={**update, "name": "HTMX Name", "filter_group": "NEW"},
+                headers={"HX-Request": "true", "X-CSRF-Token": csrf},
+            )
+            assert r_htmx.status_code == 200 and "HX-Trigger" in r_htmx.headers
+            assert 'id="devices-grid"' in r_htmx.text and "HTMX Name" in r_htmx.text
+            assert len(await state.repo.list_user_devices(user.id)) == 1
+
+            # A foreign device and malformed input cannot mutate anything
+            other = await state.repo.create_user(
+                username="other",
+                display_name="Other",
+                password_hash=FAST_HASHER.hash_password("OtherPassword123!"),
+            )
+            foreign = await state.repo.create_device(
+                user_id=other.id,
+                server_id=srv_a.id,
+                client_id="router-03",
+                name="Foreign",
+                icon="computer",
+                mac="AA:BB:CC:DD:EE:03",
+                broadcast_ipv4="192.168.1.255",
+            )
+            bad_headers = {"HX-Request": "true", "X-CSRF-Token": csrf}
+            r_foreign = await client.post(
+                "/devices/update", data={"device_id": foreign.id}, headers=bad_headers
+            )
+            assert r_foreign.status_code == 204 and r_foreign.headers.get("X-AW-Error") == "1"
+            r_bad_mac = await client.post(
+                "/devices/update", data={**update, "mac": "not-a-mac"}, headers=bad_headers
+            )
+            assert r_bad_mac.status_code == 204 and r_bad_mac.headers.get("X-AW-Error") == "1"
+            unchanged = await state.repo.get_user_device(user.id, dev.id)
+            assert unchanged is not None and unchanged.name == "HTMX Name"
+
+
+def test_ui_palettes_and_dialog_textfield_invariants() -> None:
+    """Verify palette swatches/labels stay in sync and MDUI/Alpine textfield bugs stay fixed."""
+    from aegiswol_webui.i18n import TRANSLATIONS
+    from aegiswol_webui.theme import PALETTES
+    from aegiswol_webui.web_helpers import STATIC_DIR, TEMPLATES_DIR
+
+    css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    app_js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    base_html = (TEMPLATES_DIR / "base.html").read_text(encoding="utf-8")
+    devices_html = (TEMPLATES_DIR / "devices.html").read_text(encoding="utf-8")
+
+    # Palette names and swatch parity between theme.py, app.css, and i18n.py
+    expected_zh = {
+        "sakura": "少女粉",
+        "violet": "罗兰紫",
+        "indigo": "科技蓝",
+        "teal": "水鸭青",
+        "ocean": "天空蓝",
+        "amber": "琥珀橙",
+    }
+    expected_en = {
+        "sakura": "Pink",
+        "violet": "Violet",
+        "indigo": "Indigo",
+        "teal": "Teal",
+        "ocean": "Blue",
+        "amber": "Amber",
+    }
+    for pal in PALETTES:
+        assert f"--aw-bar: {pal.swatch};" in css
+        assert TRANSLATIONS["zh-CN"][f"admin.palette.{pal.id}"] == expected_zh[pal.id]
+        assert TRANSLATIONS["en-US"][f"admin.palette.{pal.id}"] == expected_en[pal.id]
+    assert TRANSLATIONS["en-US"]["admin.captcha_card"] == "CAPTCHA Settings"
+
+    # Unified time formatting handles epoch ms and ISO-8601 strings (including microseconds)
+    from aegiswol_webui.i18n import fmt_time
+
+    assert fmt_time("2026-11-27T07:42:35.534626Z") == "2026-11-27 07:42:35 UTC"
+    assert fmt_time(1_764_229_355_534) == "2025-11-27 07:42:35 UTC"
+    assert fmt_time(None) == "—"
+    assert fmt_time("") == "—"
+
+    # Scroll control: HTMX boost auto-scroll disabled, app.js preserves same-page scroll
+    assert '"scrollIntoViewOnBoost": false' in base_html
+    assert "pendingScroll" in app_js
+
+    # MDUI loads before Alpine, and app.js never calls mdui.updateTextFields (prevents [object Object] & red pristine fields)
+    assert base_html.index("mdui.min.js") < base_html.index("alpine.min.js")
+    assert "updateTextFields" not in app_js
+    assert "domLoadedEvent" in app_js and "syncTextFields" in app_js
+
+    # Floating-label TTL field uses mdui-textfield-helper rather than overlapping placeholder
+    assert 'name="ttl_seconds"' in devices_html
+    assert "placeholder=\"{{ t('devices.field.ttl_hint') }}\"" not in devices_html
+    assert (
+        "<div class=\"mdui-textfield-helper\">{{ t('devices.field.ttl_hint') }}</div>"
+        in devices_html
+    )
+    # Search input replaces #devices-grid via outerHTML (prevents nested grid) and filter chips delay swap for ripple
+    assert 'hx-target="#devices-grid"\n      hx-swap="outerHTML"' in devices_html
+    assert 'hx-swap="outerHTML swap:150ms"' in devices_html
+    # App-shell carries dataset metadata to sync <body> on HTMX login/logout swaps
+    assert 'data-csrf-token="{{ csrf_token }}"' in base_html
+    assert "data-has-user=" in base_html
+    assert "syncBodyFromShell" in app_js
+    assert "new Set()" in app_js
+
+
+async def test_theme_events_profile_email_footer_and_async_pills(tmp_path: Path) -> None:
+    """Verify HTMX theme switching, profile email handling, compliant footer, async router pills, and unknown task diagnosis."""
+    from urllib.parse import parse_qs, urlparse
+
+    import aiosqlite
+
+    from aegiswol_webui.aegis_client.diagnostics import diagnose_task
+    from aegiswol_webui.config import FooterLink, validate_footer_url
+    from aegiswol_webui.errors import ConfigError
+    from aegiswol_webui.i18n import t
+
+    # Unknown task status is never misdiagnosed as EXPIRED and has i18n coverage
+    d_unk = diagnose_task({"status": "UNKNOWN", "attempt_count": 0}, locale="zh-CN")
+    assert d_unk.case_code == "unknown_status"
+    assert t("zh-CN", "status.UNKNOWN") != "status.UNKNOWN"
+    assert t("en-US", "status.UNKNOWN") != "status.UNKNOWN"
+
+    # Footer URL validator rejects javascript:, data:, and protocol-relative URLs
+    assert validate_footer_url("/privacy") == "/privacy"
+    assert validate_footer_url("https://example.com/terms") == "https://example.com/terms"
+    for bad_url in ("javascript:alert(1)", "data:text/html,hi", "//evil.example/x"):
+        try:
+            validate_footer_url(bad_url)
+            raise AssertionError(f"Expected ConfigError for {bad_url}")
+        except ConfigError:
+            pass
+
+    key = parse_master_key(generate_vault_key_b64())
+    cfg = AppConfig(
+        server=ServerConfig(
+            bind_host="127.0.0.1",
+            port=8090,
+            public_base_url="http://testserver",
+            data_dir=tmp_path / "data",
+        ),
+        security=SecurityConfig(vault_key_file=tmp_path / "vault.key", secure_cookies=False),
+        auth=AuthConfig(registration_mode="closed", min_password_length=10),
+        egress=EgressConfig(mode="homelab", allow_private_networks=True),
+        ui=UIConfig(
+            footer_text="Default © 2026 <AegisWOL>",
+            footer_links=(FooterLink(label="Docs", url="https://example.com/docs"),),
+        ),
+        trusted_proxy_networks=(),
+        vault_primary_key_id="v1",
+        vault_keyring={"v1": key},
+    )
+    transport, _ = _mock_aegis_server_transport()
+    app = create_app(cfg, password_hasher=FAST_HASHER, aegis_transport=transport)
+
+    async with app.router.lifespan_context(app):
+        state = app.state.webui
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+            follow_redirects=False,
+        ) as client:
+            # 1. Anonymous /setup page shows escaped default footer
+            r_setup_page = await client.get("/setup")
+            assert r_setup_page.status_code == 200
+            assert "Default © 2026 &lt;AegisWOL&gt;" in r_setup_page.text
+            assert 'href="https://example.com/docs"' in r_setup_page.text
+            assert 'rel="noopener noreferrer"' in r_setup_page.text
+
+            m_anon = re.search(r'name="anon_csrf_token" value="([^"]+)"', r_setup_page.text)
+            assert m_anon is not None
+            r_setup = await client.post(
+                "/setup",
+                data={
+                    "anon_csrf_token": m_anon.group(1),
+                    "username": "admin_fe",
+                    "display_name": "Admin FE",
+                    "email": "",
+                    "password": "StrongPassword123!",
+                },
+            )
+            assert r_setup.status_code == 303
+            ck = r_setup.cookies.get(SESSION_COOKIE_NAME) or ""
+            client.cookies.set(SESSION_COOKIE_NAME, ck)
+            pair = await state.repo.get_active_session_by_token(ck)
+            assert pair is not None
+            sess, admin_user = pair
+            csrf = derive_csrf_token(sess.csrf_secret, sess.id)
+
+            # 2. Quick-theme via HTMX returns 204 + HX-Trigger and does not touch other profile columns
+            await state.repo.update_user_profile(
+                admin_user.id,
+                display_name="Updated Elsewhere",
+                email="fresh@example.com",
+                theme_preference="system",
+                locale_preference="en-US",
+            )
+            r_theme = await client.post(
+                "/settings/quick-theme",
+                headers={"HX-Request": "true", "X-CSRF-Token": csrf},
+            )
+            assert r_theme.status_code == 204
+            trig = json.loads(r_theme.headers["HX-Trigger"])
+            assert trig["aw-theme-changed"]["mode"] == "dark"
+            after_theme = await state.repo.get_user_by_id(admin_user.id)
+            assert after_theme is not None
+            assert after_theme.theme_preference == "dark"
+            assert after_theme.display_name == "Updated Elsewhere"
+            assert after_theme.email == "fresh@example.com"
+            assert after_theme.locale_preference == "en-US"
+
+            # 3. Profile save: empty email, own email unchanged, case-insensitive duplicate, and non-email IntegrityError
+            r_empty = await client.post(
+                "/settings/profile",
+                data={
+                    "csrf_token": csrf,
+                    "display_name": "Admin FE",
+                    "email": "   ",
+                    "theme_preference": "dark",
+                    "locale_preference": "zh-CN",
+                },
+            )
+            assert r_empty.status_code == 303
+            assert parse_qs(urlparse(r_empty.headers["location"]).query)["msg"] == [
+                t("zh-CN", "msg.profile_saved")
+            ]
+
+            await state.repo.create_user(
+                username="user2",
+                display_name="User Two",
+                password_hash=FAST_HASHER.hash_password("OtherPassword123!"),
+                email="taken@example.com",
+            )
+            r_dup = await client.post(
+                "/settings/profile",
+                data={
+                    "csrf_token": csrf,
+                    "display_name": "Admin FE",
+                    "email": "TAKEN@example.com",
+                    "theme_preference": "dark",
+                    "locale_preference": "zh-CN",
+                },
+            )
+            assert r_dup.status_code == 303
+            assert parse_qs(urlparse(r_dup.headers["location"]).query)["msg"] == [
+                t("zh-CN", "msg.email_taken")
+            ]
+
+            # Non-email IntegrityError must NOT be misreported as email_taken
+            orig_update = state.repo.update_user_profile
+
+            async def _boom(*args: object, **kwargs: object) -> None:
+                raise aiosqlite.IntegrityError("CHECK constraint failed: users")
+
+            state.repo.update_user_profile = _boom  # type: ignore[method-assign]
+            try:
+                r_err = await client.post(
+                    "/settings/profile",
+                    data={
+                        "csrf_token": csrf,
+                        "display_name": "Admin FE",
+                        "email": "",
+                        "theme_preference": "dark",
+                        "locale_preference": "zh-CN",
+                    },
+                )
+            finally:
+                state.repo.update_user_profile = orig_update  # type: ignore[method-assign]
+            assert r_err.status_code == 303
+            assert parse_qs(urlparse(r_err.headers["location"]).query)["msg"] == [
+                t("zh-CN", "msg.profile_save_failed")
+            ]
+
+            # 4. Admin footer save (escapes HTML, rejects javascript:) and reset
+            r_bad_footer = await client.post(
+                "/admin/footer",
+                data={
+                    "csrf_token": csrf,
+                    "footer_text": "Corp",
+                    "footer_links": "XSS | javascript:alert(1)",
+                },
+                headers={"HX-Request": "true"},
+            )
+            assert r_bad_footer.status_code == 204
+            assert r_bad_footer.headers.get("X-AW-Error") == "1"
+
+            r_ok_footer = await client.post(
+                "/admin/footer",
+                data={
+                    "csrf_token": csrf,
+                    "footer_text": "Internal <Notice>",
+                    "footer_links": "Privacy | /privacy\nStatus | https://status.example.com",
+                },
+            )
+            assert r_ok_footer.status_code == 303
+            home_html = (await client.get("/")).text
+            assert "Internal &lt;Notice&gt;" in home_html
+            assert 'href="/privacy"' in home_html
+            assert 'href="https://status.example.com"' in home_html
+
+            r_reset_footer = await client.post("/admin/footer/reset", data={"csrf_token": csrf})
+            assert r_reset_footer.status_code == 303
+            assert "Default © 2026 &lt;AegisWOL&gt;" in (await client.get("/")).text
+
+            # 5. Async router pills partial endpoint
+            await client.post(
+                "/servers/create",
+                data={
+                    "csrf_token": csrf,
+                    "name": "Home Srv",
+                    "base_url": "https://192.168.1.10:8443",
+                    "admin_token": "secret-aegis-admin-token-0001",
+                },
+            )
+            r_dash = await client.get("/")
+            assert 'hx-get="/ui/router-pills"' in r_dash.text
+            r_pills = await client.get("/ui/router-pills")
+            assert r_pills.status_code == 200
+            assert "home-router-01" in r_pills.text
+            assert "aw-status-pill" in r_pills.text

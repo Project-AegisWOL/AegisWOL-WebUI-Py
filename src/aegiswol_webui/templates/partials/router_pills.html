@@ -1,0 +1,10 @@
+<div id="router-pills-bar"{% if router_pills %} class="aw-row-gap mdui-m-b-2"{% endif %}>
+  {% for r in router_pills %}
+  <div class="mdui-chip aw-status-pill" title="{{ t('routers.online') if r.online else t('routers.offline') }}">
+    <span class="mdui-chip-icon {{ 'mdui-color-green' if r.online else 'mdui-color-red' }}">
+      <i class="mdui-icon material-icons">router</i>
+    </span>
+    <span class="mdui-chip-title mono">{{ r.server_name }} / {{ r.client_id }}</span>
+  </div>
+  {% endfor %}
+</div>

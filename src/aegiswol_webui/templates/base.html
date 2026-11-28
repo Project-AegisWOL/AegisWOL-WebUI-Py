@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="{{ locale }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"scrollIntoViewOnBoost": false}'>
+  <title>{{ page_title }} — {{ brand_title }}</title>
+  <link rel="stylesheet" href="/static/vendor/css/mdui.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+  <script src="/static/vendor/mdui.min.js" defer></script>
+  <script src="/static/vendor/alpine.min.js" defer></script>
+  <script src="/static/captcha.js" defer></script>
+</head>
+<body
+  class="{% if user %}mdui-drawer-body-left {% endif %}mdui-appbar-with-toolbar mdui-theme-primary-{{ mdui_primary }} mdui-theme-accent-{{ mdui_accent }} aw-palette-{{ palette }} {{ mdui_layout_class }}"
+  data-theme="{{ theme_mode }}"
+  data-palette="{{ palette }}"
+  {% if csrf_token %}hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'{% endif %}
+>
+  <div id="aw-progress" class="mdui-progress"><div class="mdui-progress-indeterminate"></div></div>
+
+  <div
+    id="app-shell"
+    x-data="appShell('{{ active_nav }}')"
+    @aw-nav-sync.window="activeNav = $event.detail"
+    data-csrf-token="{{ csrf_token }}"
+    data-has-user="{{ '1' if user else '' }}"
+    data-locale="{{ locale }}"
+    data-theme="{{ theme_mode }}"
+    data-palette="{{ palette }}"
+    data-mdui-primary="{{ mdui_primary }}"
+    data-mdui-accent="{{ mdui_accent }}"
+  >
+    <header class="mdui-appbar mdui-appbar-fixed">
+      <div class="mdui-toolbar mdui-color-theme">
+        {% if user %}
+        <button type="button" class="mdui-btn mdui-btn-icon mdui-ripple mdui-ripple-white" mdui-drawer="{target: '#main-drawer'}">
+          <i class="mdui-icon material-icons">menu</i>
+        </button>
+        {% endif %}
+        <a
+          href="/"
+          {% if user %}hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="#main-content:replace" @click="activeNav = 'devices'"{% endif %}
+          class="mdui-typo-title"
+        >{{ brand_title }}</a>
+        <div class="mdui-toolbar-spacer"></div>
+        <div class="aw-toolbar-actions">
+          <a
+            id="aw-lang-switch"
+            href="{{ lang_switch_url }}"
+            hx-boost="true"
+            hx-target="#app-shell"
+            hx-select="#app-shell"
+            hx-swap="outerHTML"
+            class="mdui-btn mdui-btn-icon mdui-ripple mdui-ripple-white aw-toolbar-btn aw-lang-btn {{ 'aw-lang-en' if locale == 'zh-CN' else 'aw-lang-zh' }}"
+            title="{{ t('settings.field.locale') }}"
+          >{{ 'EN' if locale == 'zh-CN' else '中' }}</a>
+          {% if user %}
+          <form
+            method="post"
+            action="/settings/quick-theme"
+            hx-post="/settings/quick-theme"
+            hx-swap="none"
+            class="aw-toolbar-form"
+          >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="return_to" id="aw-theme-return" value="{{ current_url }}">
+            <button
+              type="submit"
+              id="aw-theme-btn"
+              class="mdui-btn mdui-btn-icon mdui-ripple mdui-ripple-white aw-toolbar-btn"
+              title="{{ t('appbar.theme.' ~ theme_mode) }}"
+            >
+              <i id="aw-theme-icon" class="mdui-icon material-icons">{% if theme_mode == 'dark' %}brightness_2{% elif theme_mode == 'light' %}wb_sunny{% else %}brightness_6{% endif %}</i>
+            </button>
+          </form>
+          <form
+            method="post"
+            action="/logout"
+            hx-boost="true"
+            hx-target="#app-shell"
+            hx-select="#app-shell"
+            hx-swap="outerHTML"
+            class="aw-toolbar-form"
+          >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="mdui-btn mdui-btn-icon mdui-ripple mdui-ripple-white aw-toolbar-btn" title="{{ t('nav.logout') }}">
+              <i class="mdui-icon material-icons">exit_to_app</i>
+            </button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </header>
+
+    {% if user %}
+    <aside class="mdui-drawer mdui-shadow-2" id="main-drawer">
+      <div class="mdui-color-theme aw-drawer-banner mdui-p-a-2">
+        <div class="mdui-typo-subheading">{{ user.display_name }}</div>
+        <div class="mdui-typo-caption-opacity">@{{ user.username }} · {{ t('role.' ~ user.role) }}</div>
+      </div>
+      <div class="mdui-list" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="#main-content:replace">
+        <a href="/" @click="activeNav = 'devices'" class="mdui-list-item mdui-ripple" :class="activeNav === 'devices' && 'mdui-list-item-active'">
+          <i class="mdui-list-item-icon mdui-icon material-icons">devices</i>
+          <div class="mdui-list-item-content">{{ t('nav.devices') }}</div>
+        </a>
+        <a href="/routers" @click="activeNav = 'routers'" class="mdui-list-item mdui-ripple" :class="activeNav === 'routers' && 'mdui-list-item-active'">
+          <i class="mdui-list-item-icon mdui-icon material-icons">router</i>
+          <div class="mdui-list-item-content">{{ t('nav.routers') }}</div>
+        </a>
+        <a href="/tasks" @click="activeNav = 'tasks'" class="mdui-list-item mdui-ripple" :class="activeNav === 'tasks' && 'mdui-list-item-active'">
+          <i class="mdui-list-item-icon mdui-icon material-icons">history</i>
+          <div class="mdui-list-item-content">{{ t('nav.tasks') }}</div>
+        </a>
+        <a href="/servers" @click="activeNav = 'servers'" class="mdui-list-item mdui-ripple" :class="activeNav === 'servers' && 'mdui-list-item-active'">
+          <i class="mdui-list-item-icon mdui-icon material-icons">dns</i>
+          <div class="mdui-list-item-content">{{ t('nav.servers') }}</div>
+        </a>
+        <div class="mdui-divider"></div>
+        <a href="/settings" @click="activeNav = 'settings'" class="mdui-list-item mdui-ripple" :class="activeNav === 'settings' && 'mdui-list-item-active'">
+          <i class="mdui-list-item-icon mdui-icon material-icons">account_circle</i>
+          <div class="mdui-list-item-content">{{ t('nav.settings') }}</div>
+        </a>
+        {% if user.role == 'admin' %}
+        <a href="/admin" @click="activeNav = 'admin'" class="mdui-list-item mdui-ripple" :class="activeNav === 'admin' && 'mdui-list-item-active'">
+          <i class="mdui-list-item-icon mdui-icon material-icons">security</i>
+          <div class="mdui-list-item-content">{{ t('nav.admin') }}</div>
+        </a>
+        {% endif %}
+      </div>
+    </aside>
+    {% endif %}
+
+    <main
+      class="mdui-container mdui-p-t-3 mdui-p-b-5 aw-main"
+      id="main-content"
+      hx-history-elt
+      data-active-nav="{{ active_nav }}"
+      data-flash-msg="{{ flash_msg or '' }}"
+      data-current-url="{{ current_url }}"
+      data-lang-switch-url="{{ lang_switch_url }}"
+    >
+      {% block content %}{% endblock %}
+    </main>
+    {% include "partials/footer.html" %}
+  </div>
+</body>
+</html>

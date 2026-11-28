@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mdui-typo-headline mdui-m-b-2">{{ t('tasks.title') }}</h1>
+<div class="aw-row-gap mdui-m-b-2" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML swap:150ms" hx-sync="#main-content:replace">
+  {% for s in servers %}
+  <a href="/tasks?server_id={{ s.id | urlencode }}" class="mdui-chip mdui-ripple {% if selected_server and selected_server.id == s.id %}mdui-color-theme{% endif %}">
+    <span class="mdui-chip-title">{{ s.name }}</span>
+  </a>
+  {% endfor %}
+</div>
+
+{% if upstream_error %}
+<div class="mdui-card mdui-p-a-2 mdui-m-b-2 mdui-text-color-red">{{ upstream_error }}</div>
+{% endif %}
+
+<div class="aw-card-grid">
+  {% for task in upstream_tasks %}
+  <div class="mdui-card">
+    <div class="mdui-card-primary">
+      <div class="mdui-card-primary-title mono">{{ task.mac }}</div>
+      <div class="mdui-card-primary-subtitle mono">{{ task.client_id }} · {{ task.broadcast_ipv4 }}:{{ task.port }}</div>
+    </div>
+    <div class="mdui-card-content mdui-p-t-0">
+      <div class="aw-meta"><span>{{ t('tasks.meta.created') }}</span><span class="mono">{{ fmt_time(task.created_at) }}</span></div>
+      <div class="aw-meta"><span>{{ t('tasks.meta.expires') }}</span><span class="mono">{{ fmt_time(task.expires_at) }}</span></div>
+      <div class="aw-meta"><span>{{ t('tasks.meta.acked') }}</span><span class="mono">{{ fmt_time(task.acked_at) }}</span></div>
+      {% set server_id = selected_server.id if selected_server else '' %}
+      {% set diag = diagnose(task) %}
+      {% include "partials/task_status.html" %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+{% if next_cursor and selected_server %}
+<div class="mdui-m-t-2">
+  <a href="/tasks?server_id={{ selected_server.id | urlencode }}&cursor={{ next_cursor | urlencode }}" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple">{{ t('tasks.load_more') }}</a>
+</div>
+{% endif %}
+
+<h2 class="mdui-typo-title mdui-m-t-4 mdui-m-b-2">{{ t('tasks.audit_title') }}</h2>
+<div class="mdui-table-fluid">
+  <table class="mdui-table mdui-table-hoverable">
+    <thead>
+      <tr>
+        <th>{{ t('tasks.col.device') }}</th>
+        <th>{{ t('tasks.col.mac') }}</th>
+        <th>{{ t('tasks.col.router') }}</th>
+        <th>{{ t('tasks.col.status') }}</th>
+        <th>{{ t('tasks.col.time') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for h in local_history %}
+      {% set hst = (h.last_known_status or 'UNKNOWN') | upper %}
+      <tr>
+        <td>{{ h.device_name or t('tasks.adhoc') }}</td>
+        <td class="mono">{{ h.mac }}</td>
+        <td class="mono">{{ h.client_id }}</td>
+        <td><span class="aw-badge {% if hst == 'ACKED' %}aw-badge-ok{% elif hst == 'EXPIRED' %}aw-badge-err{% elif hst == 'PENDING' %}aw-badge-warn{% else %}aw-badge-info{% endif %}">{{ t('status.' ~ hst) }}</span></td>
+        <td class="mono">{{ fmt_time(h.created_at_ms) }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5">{{ t('tasks.empty') }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

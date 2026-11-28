@@ -1,0 +1,35 @@
+{% set status = (task.status or 'PENDING') | upper %}
+{% set is_active = (not poll_error) and (status in ['PENDING', 'DISPATCHED']) %}
+<div
+  class="mdui-m-t-1"
+  {% if is_active and task.task_id %}
+  hx-get="/ui/tasks/{{ server_id }}/{{ task.task_id }}/poll"
+  hx-trigger="every 1.5s"
+  hx-swap="outerHTML"
+  {% endif %}
+>
+  {% if is_active %}
+  <div class="mdui-progress mdui-m-b-1"><div class="mdui-progress-indeterminate"></div></div>
+  {% endif %}
+  <div class="mdui-p-a-1 mdui-typo-caption aw-task-box">
+    {% if poll_error %}
+    <div class="aw-row-between">
+      <strong>{{ t('task.poll_error') }}</strong>
+      <span class="aw-badge aw-badge-err">ERR</span>
+    </div>
+    <div class="mdui-text-color-theme-secondary mdui-m-t-1">{{ poll_error }}</div>
+    {% else %}
+    {% set status_label = t('status.' ~ status) %}
+    <div class="aw-row-between">
+      <strong>{{ diag.headline }}</strong>
+      <span class="aw-badge {% if status == 'ACKED' %}aw-badge-ok{% elif status == 'EXPIRED' %}aw-badge-err{% elif status == 'PENDING' %}aw-badge-warn{% else %}aw-badge-info{% endif %}">
+        {{ status_label }}{% if status_label | upper != status %} ({{ status }}){% endif %}
+      </span>
+    </div>
+    <div class="mdui-text-color-theme-secondary mdui-m-t-1">{{ diag.detail }}</div>
+    <div class="mono mdui-text-color-theme-disabled aw-task-meta">
+      {{ (task.task_id or '')[:18] }} · {{ t('task.attempts', count=task.attempt_count or 0) }}
+    </div>
+    {% endif %}
+  </div>
+</div>

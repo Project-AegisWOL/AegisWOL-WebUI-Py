@@ -1,0 +1,74 @@
+# AegisWOL WebUI.Py example configuration (chmod 0600 config.yaml)
+# Standalone web console — zero coupling with AegisWOL Server.
+
+server:
+  # Bare-metal default: loopback only (put nginx in front).  In Docker the
+  # compose file passes `serve --host 0.0.0.0` so published ports are reachable,
+  # without weakening this host-side default.
+  bind_host: "127.0.0.1"
+  port: 8090
+  public_base_url: "https://wol-ui.example.com"
+  # Additional exact origins allowed for CSRF checks (multi-domain deployments).
+  # Each entry must be scheme://host[:port]; Host header is never trusted.
+  allowed_origins: []
+  # X-Forwarded-For is only honoured when the TCP peer is in this list.  If
+  # nginx runs in another container/host, add its address (e.g. 172.18.0.0/16),
+  # otherwise every user shares one login rate-limit bucket and audit IP.
+  trusted_proxies: ["127.0.0.1", "::1"]
+  data_dir: "/var/lib/aegiswol-webui"
+  log_level: "INFO"
+
+security:
+  vault_key_env: "AEGISWOL_WEBUI_VAULT_KEY"
+  vault_key_file: "/var/lib/aegiswol-webui/vault.key"
+  session_ttl_hours: 168
+  secure_cookies: true
+  # Browser-only deployments may set this to true to reject auth POSTs that carry
+  # neither Origin nor Referer. Keep false when scripted clients call those forms.
+  require_origin_header: false
+
+auth:
+  registration_mode: "closed"   # closed | invite_only | open
+  allow_local_password: true
+  min_password_length: 10
+  github_oauth:
+    enabled: false
+    display_name: "GitHub"
+    client_id_env: "AEGISWOL_WEBUI_GITHUB_CLIENT_ID"
+    client_secret_env: "AEGISWOL_WEBUI_GITHUB_CLIENT_SECRET"
+    authorize_url: "https://github.com/login/oauth/authorize"
+    token_url: "https://github.com/login/oauth/access_token"
+    user_api_url: "https://api.github.com/user"
+  # Extensible CAPTCHA framework (also configurable live in /admin WebUI)
+  # Presets: custom | turnstile | recaptcha_v2 | recaptcha_v3 | hcaptcha | cap
+  captcha:
+    enabled: false
+    provider: "custom"
+    scopes: ["login", "register"] # login | register | oauth_login | setup | password_change
+    site_key_env: "AEGISWOL_WEBUI_CAPTCHA_SITE_KEY"
+    secret_key_env: "AEGISWOL_WEBUI_CAPTCHA_SECRET_KEY"
+    api_endpoint: ""              # e.g. "https://cap.example.com/<site_key>/" for Cap
+    widget_theme: "auto"          # auto | light | dark
+    # Optional custom overrides (leave omitted to inherit preset defaults):
+    # script_url: ""
+    # widget_html: ""             # {{site_key}} {{api_endpoint}} {{token_field}} {{theme}} {{resolved_theme}} {{locale}} {{action}}
+    # token_field: ""
+    # verify_url: ""
+    # verify_format: "form"       # form | json | query
+    # verify_options: {}          # {method, secret_in, secret_header, secret_param, token_param, remoteip_param, sitekey_param, headers, params, success_path, score_path, min_score, timeout, tls_verify, fail_open}
+    # csp_origins: []
+
+egress:
+  mode: "homelab"               # homelab | public | allowlist
+  allow_insecure_http: false    # Local debugging ONLY; allows http:// upstream URLs
+  allow_private_networks: true
+  block_metadata_ips: true
+  allowed_hosts: []
+  request_timeout_seconds: 15
+
+ui:
+  brand_title: "AegisWOL"
+  default_locale: "zh-CN"       # zh-CN | en-US
+  default_accent: "sakura"      # sakura | violet | indigo | teal | ocean | amber
+  footer_text: ""               # Optional compliance / copyright notice shown in page footer
+  footer_links: []              # Optional list of {label: "...", url: "https://..."} (max 12)

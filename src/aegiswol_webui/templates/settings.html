@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mdui-typo-headline mdui-m-b-2">{{ t('settings.title') }}</h1>
+<div class="aw-card-grid-3">
+  <div class="mdui-card">
+    <div class="mdui-card-primary"><div class="mdui-card-primary-title">{{ t('settings.profile_card') }}</div></div>
+    <div class="mdui-card-content">
+      <form method="post" action="/settings/profile" hx-boost="true" hx-target="#app-shell" hx-select="#app-shell" hx-swap="outerHTML">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="mdui-textfield mdui-textfield-floating-label{% if user.display_name %} mdui-textfield-not-empty{% endif %}">
+          <label class="mdui-textfield-label">{{ t('auth.display_name') }}</label>
+          <input class="mdui-textfield-input" type="text" name="display_name" value="{{ user.display_name }}" maxlength="64" required>
+        </div>
+        <div class="mdui-textfield mdui-textfield-floating-label{% if user.email %} mdui-textfield-not-empty{% endif %}">
+          <label class="mdui-textfield-label">{{ t('auth.email') }}</label>
+          <input class="mdui-textfield-input" type="email" name="email" value="{{ user.email or '' }}" maxlength="128" autocomplete="off">
+        </div>
+        <div class="aw-field mdui-m-t-2">
+          <label class="aw-field-label">{{ t('settings.field.theme') }}</label>
+          <select name="theme_preference" class="aw-select">
+            <option value="system" {% if user.theme_preference == 'system' %}selected{% endif %}>{{ t('settings.theme.system') }}</option>
+            <option value="light" {% if user.theme_preference == 'light' %}selected{% endif %}>{{ t('settings.theme.light') }}</option>
+            <option value="dark" {% if user.theme_preference == 'dark' %}selected{% endif %}>{{ t('settings.theme.dark') }}</option>
+          </select>
+        </div>
+        <div class="aw-field">
+          <label class="aw-field-label">{{ t('settings.field.locale') }}</label>
+          <select name="locale_preference" class="aw-select">
+            <option value="zh-CN" {% if (active_locale or user.locale_preference) == 'zh-CN' %}selected{% endif %}>简体中文</option>
+            <option value="en-US" {% if (active_locale or user.locale_preference) == 'en-US' %}selected{% endif %}>English</option>
+          </select>
+        </div>
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('settings.save_profile') }}</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="mdui-card">
+    <div class="mdui-card-primary"><div class="mdui-card-primary-title">{{ t('settings.security_card') }}</div></div>
+    <div class="mdui-card-content">
+      <form method="post" action="/settings/password" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if user.password_hash %}
+        <div class="mdui-textfield mdui-textfield-floating-label">
+          <label class="mdui-textfield-label">{{ t('settings.current_pw') }}</label>
+          <input class="mdui-textfield-input" type="password" name="current_password" required>
+        </div>
+        {% endif %}
+        <div class="mdui-textfield mdui-textfield-floating-label">
+          <label class="mdui-textfield-label">{{ t('settings.new_pw') }}</label>
+          <input class="mdui-textfield-input" type="password" name="new_password" required minlength="{{ min_pw_len }}">
+        </div>
+        {{ captcha_widget('password_change') }}
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-m-t-1">{{ t('settings.update_pw') }}</button>
+      </form>
+      <div class="mdui-divider mdui-m-y-2"></div>
+      <div class="mdui-typo-subheading mdui-m-b-1">{{ t('settings.oauth_title') }}</div>
+      {% for ident in oauth_identities %}
+      <div class="aw-row-between mdui-p-y-1">
+        <span><strong>{{ ident.provider | upper }}</strong> · @{{ ident.provider_username }}</span>
+        <form method="post" action="/auth/github/unlink/{{ ident.id }}" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" class="aw-m-0">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="mdui-btn mdui-ripple mdui-text-color-red">{{ t('auth.github_unlink') }}</button>
+        </form>
+      </div>
+      {% else %}
+      <div class="mdui-typo-caption-opacity">{{ t('settings.oauth_empty') }}</div>
+      {% endfor %}
+      {% if github_enabled %}
+      <a href="/auth/github/login?intent=link" hx-boost="false" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple mdui-m-t-1">{{ t('auth.github_link') }}</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="mdui-card">
+    <div class="mdui-card-primary"><div class="mdui-card-primary-title">{{ t('settings.import_card') }}</div></div>
+    <div class="mdui-card-content">
+      <div class="mdui-typo-caption-opacity mdui-m-b-2">{{ t('settings.import_desc') }}</div>
+      <form method="post" action="/devices/import" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="aw-field">
+          <label class="aw-field-label">{{ t('devices.field.server') }}</label>
+          <select name="server_id" class="aw-select" required>
+            {% for s in servers %}
+            <option value="{{ s.id }}">{{ s.name }}</option>
+            {% else %}
+            <option value="" disabled selected>{{ t('servers.empty') }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="mdui-textfield">
+          <textarea class="mdui-textfield-input mono" rows="4" name="json_payload" required placeholder='{"devices": [...]}'></textarea>
+        </div>
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('devices.import_json') }}</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="aw-row-between mdui-m-t-4 mdui-m-b-2">
+  <h2 class="mdui-typo-title aw-m-0">{{ t('settings.sessions_title') }}</h2>
+  <form method="post" action="/settings/sessions/revoke-others" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" class="aw-m-0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple">{{ t('settings.revoke_other_sessions') }}</button>
+  </form>
+</div>
+<div class="mdui-table-fluid">
+  <table class="mdui-table">
+    <thead>
+      <tr>
+        <th>{{ t('settings.col.ip') }}</th>
+        <th>{{ t('settings.col.ua') }}</th>
+        <th>{{ t('settings.col.last_active') }}</th>
+        <th>{{ t('settings.col.action') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in sessions %}
+      <tr id="sess-{{ s.id }}">
+        <td class="mono">{{ s.ip_address }} {% if s.id == current_session_id %}<span class="aw-badge aw-badge-ok">{{ t('settings.current_session') }}</span>{% endif %}</td>
+        <td>{{ s.user_agent[:60] }}</td>
+        <td class="mono">{{ fmt_time(s.last_seen_at_ms) }}</td>
+        <td>
+          <button type="button" class="mdui-btn mdui-ripple mdui-text-color-red" hx-post="/settings/sessions/{{ s.id }}/revoke" hx-target="#sess-{{ s.id }}" hx-swap="outerHTML">
+            {{ t('settings.revoke_btn') }}
+          </button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

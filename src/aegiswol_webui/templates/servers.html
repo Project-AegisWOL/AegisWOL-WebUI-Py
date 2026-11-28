@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="aw-row-between mdui-m-b-2">
+  <h1 class="mdui-typo-headline aw-m-0">{{ t('servers.title') }}</h1>
+  <button type="button" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white" data-aw-dialog="#dlg-add-server">
+    <i class="mdui-icon mdui-icon-left material-icons">add</i>{{ t('servers.add') }}
+  </button>
+</div>
+
+<div class="aw-card-grid">
+  {% for s in servers %}
+  <div class="mdui-card mdui-hoverable" id="srv-{{ s.id }}">
+    <div class="mdui-card-header">
+      <div class="mdui-card-header-avatar aw-avatar-tint aw-icon-center">
+        <i class="mdui-icon material-icons">dns</i>
+      </div>
+      <div class="mdui-card-header-title">
+        {{ s.name }}
+        {% if s.is_default %}<span class="aw-badge aw-badge-ok mdui-m-l-1">{{ t('servers.default_badge') }}</span>{% endif %}
+      </div>
+      <div class="mdui-card-header-subtitle mono">{{ s.base_url }}</div>
+    </div>
+    <div class="mdui-card-content mdui-p-t-1">
+      <div class="aw-meta"><span class="mdui-text-color-theme-secondary">{{ t('servers.field.token_hint') }}</span><span class="mono">{{ s.admin_token_hint }}</span></div>
+      <div class="aw-meta"><span class="mdui-text-color-theme-secondary">{{ t('servers.field.key_id') }}</span><span class="mono">{{ s.admin_token_key_id }}</span></div>
+      <div class="aw-meta"><span class="mdui-text-color-theme-secondary">{{ t('servers.field.ttl') }}</span><span class="mono">{{ s.default_ttl_seconds }}s</span></div>
+      <div id="srv-health-{{ s.id }}" class="mdui-m-t-1">
+        {% if s.last_health_status %}
+        <div class="aw-badge aw-badge-info aw-badge-block">{{ s.last_health_status }}</div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="mdui-card-actions">
+      <button
+        type="button"
+        class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white"
+        hx-post="/servers/{{ s.id }}/test"
+        hx-target="#srv-health-{{ s.id }}"
+        hx-swap="innerHTML"
+        hx-disabled-elt="this"
+      >
+        <i class="mdui-icon mdui-icon-left material-icons">network_check</i>{{ t('servers.test_btn') }}
+      </button>
+      <button
+        type="button"
+        class="mdui-btn mdui-btn-icon mdui-ripple"
+        data-aw-dialog="#dlg-edit-server-{{ s.id }}"
+        title="{{ t('servers.edit') }}"
+      >
+        <i class="mdui-icon material-icons">edit</i>
+      </button>
+      <button
+        type="button"
+        class="mdui-btn mdui-btn-icon mdui-ripple mdui-float-right mdui-text-color-red"
+        hx-delete="/servers/{{ s.id }}"
+        hx-target="#srv-{{ s.id }}"
+        hx-swap="outerHTML"
+        hx-disabled-elt="this"
+        hx-on::after-request="if(event.detail.successful) document.getElementById('dlg-edit-server-{{ s.id }}')?.remove()"
+        title="{{ t('devices.delete_btn') }}"
+      >
+        <i class="mdui-icon material-icons">delete</i>
+      </button>
+    </div>
+  </div>
+  {% else %}
+  <div class="mdui-card mdui-p-a-3 aw-empty-full mdui-text-center">{{ t('servers.empty') }}</div>
+  {% endfor %}
+</div>
+
+{% for s in servers %}
+<div class="mdui-dialog" id="dlg-edit-server-{{ s.id }}">
+  <div class="mdui-dialog-title">{{ t('servers.edit') }}</div>
+  <div class="mdui-dialog-content">
+    <form
+      id="form-edit-server-{{ s.id }}"
+      method="post"
+      action="/servers/{{ s.id }}/update"
+      hx-boost="true"
+      hx-target="#main-content"
+      hx-select="#main-content"
+      hx-swap="outerHTML"
+      hx-disabled-elt="button[form='form-edit-server-{{ s.id }}']"
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
+        <label class="mdui-textfield-label">{{ t('servers.field.name') }}</label>
+        <input class="mdui-textfield-input" type="text" name="name" value="{{ s.name }}" required>
+      </div>
+      <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
+        <label class="mdui-textfield-label">{{ t('servers.field.base_url') }}</label>
+        <input class="mdui-textfield-input mono" type="url" name="base_url" value="{{ s.base_url }}" required>
+      </div>
+      <div class="mdui-textfield mdui-textfield-floating-label">
+        <label class="mdui-textfield-label">{{ t('servers.field.token') }} ({{ t('servers.token_keep_empty') }})</label>
+        <input class="mdui-textfield-input mono" type="password" name="admin_token" autocomplete="off">
+      </div>
+      <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
+        <label class="mdui-textfield-label">{{ t('servers.field.ttl') }}</label>
+        <input class="mdui-textfield-input mono" type="number" name="default_ttl_seconds" value="{{ s.default_ttl_seconds }}" min="5" max="300">
+      </div>
+      <label class="mdui-checkbox mdui-m-r-2"><input type="checkbox" name="tls_verify" value="1" {% if s.tls_verify %}checked{% endif %}><i class="mdui-checkbox-icon"></i>{{ t('servers.field.tls_verify') }}</label>
+      <label class="mdui-checkbox"><input type="checkbox" name="is_default" value="1" {% if s.is_default %}checked{% endif %}><i class="mdui-checkbox-icon"></i>{{ t('servers.field.is_default') }}</label>
+    </form>
+  </div>
+  <div class="mdui-dialog-actions">
+    <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('devices.cancel_btn') }}</button>
+    <button type="submit" form="form-edit-server-{{ s.id }}" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('devices.save_btn') }}</button>
+  </div>
+</div>
+{% endfor %}
+
+<div class="mdui-dialog" id="dlg-add-server">
+  <div class="mdui-dialog-title">{{ t('servers.add') }}</div>
+  <div class="mdui-dialog-content">
+    <form
+      id="form-add-server"
+      method="post"
+      action="/servers/create"
+      hx-boost="true"
+      hx-target="#main-content"
+      hx-select="#main-content"
+      hx-swap="outerHTML"
+      hx-disabled-elt="button[form='form-add-server']"
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="mdui-textfield mdui-textfield-floating-label">
+        <label class="mdui-textfield-label">{{ t('servers.field.name') }}</label>
+        <input class="mdui-textfield-input" type="text" name="name" required>
+      </div>
+      <div class="mdui-textfield mdui-textfield-floating-label">
+        <label class="mdui-textfield-label">{{ t('servers.field.base_url') }}</label>
+        <input class="mdui-textfield-input mono" type="url" name="base_url" required>
+      </div>
+      <div class="mdui-textfield mdui-textfield-floating-label">
+        <label class="mdui-textfield-label">{{ t('servers.field.token') }}</label>
+        <input class="mdui-textfield-input mono" type="password" name="admin_token" required autocomplete="off">
+      </div>
+      <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
+        <label class="mdui-textfield-label">{{ t('servers.field.ttl') }}</label>
+        <input class="mdui-textfield-input mono" type="number" name="default_ttl_seconds" value="60" min="5" max="300">
+      </div>
+      <label class="mdui-checkbox mdui-m-r-2"><input type="checkbox" name="tls_verify" value="1" checked><i class="mdui-checkbox-icon"></i>{{ t('servers.field.tls_verify') }}</label>
+      <label class="mdui-checkbox"><input type="checkbox" name="is_default" value="1" checked><i class="mdui-checkbox-icon"></i>{{ t('servers.field.is_default') }}</label>
+    </form>
+  </div>
+  <div class="mdui-dialog-actions">
+    <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('devices.cancel_btn') }}</button>
+    <button type="submit" form="form-add-server" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('devices.save_btn') }}</button>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,635 @@
+/*
+ * AegisWOL WebUI.Py — Classic Material Design 1 Theme Layer on top of MDUI v1
+ * Preserves authentic MD1 geometry (2px radius, elevation, ripple) with curated palettes.
+ */
+
+/* 1. Instance palettes & semantic defaults (swatch values mirrored in theme.py) */
+:root {
+  --aw-bar: #ff6fa5;
+  --aw-primary: #ff5c97;
+  --aw-primary-dark: #e84382;
+  --aw-accent: #ff9ec4;
+  --aw-on-accent: #6b0f38;
+  --aw-bar-dark: #ffa6c9;
+  --aw-tint: #ffe0ec;
+  --aw-canvas: #fff3f7;
+
+  --aw-link: var(--aw-primary);
+  --aw-focus: var(--aw-primary);
+  --aw-field-label: rgba(0, 0, 0, 0.54);
+  --aw-select-fg: rgba(0, 0, 0, 0.87);
+  --aw-select-border: rgba(0, 0, 0, 0.42);
+  --aw-select-opt-bg: #ffffff;
+  --aw-divider: rgba(0, 0, 0, 0.08);
+  --aw-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='%23757575'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+  --aw-scheme: light;
+
+  --aw-badge-ok: #2e7d32;
+  --aw-badge-warn: #ef6c00;
+  --aw-badge-err: #c62828;
+  --aw-badge-info: #1565c0;
+}
+
+body.aw-palette-violet {
+  --aw-bar: #7b1fa2;
+  --aw-primary: #6a1b9a;
+  --aw-primary-dark: #4a148c;
+  --aw-accent: #8e24aa;
+  --aw-on-accent: #ffffff;
+  --aw-bar-dark: #ce93d8;
+  --aw-tint: #f3e5f5;
+  --aw-canvas: #fbf8fd;
+}
+
+body.aw-palette-indigo {
+  --aw-bar: #3949ab;
+  --aw-primary: #3f51b5;
+  --aw-primary-dark: #303f9f;
+  --aw-accent: #5c6bc0;
+  --aw-on-accent: #0d1442;
+  --aw-bar-dark: #9fa8da;
+  --aw-tint: #e8eaf6;
+  --aw-canvas: #f8f9ff;
+}
+
+body.aw-palette-teal {
+  --aw-bar: #00898b;
+  --aw-primary: #007f82;
+  --aw-primary-dark: #005f63;
+  --aw-accent: #26b8ba;
+  --aw-on-accent: #003335;
+  --aw-bar-dark: #80d8da;
+  --aw-tint: #e0f5f5;
+  --aw-canvas: #f4fbfb;
+}
+
+body.aw-palette-ocean {
+  --aw-bar: #29a8ec;
+  --aw-primary: #039be5;
+  --aw-primary-dark: #0277bd;
+  --aw-accent: #4fc3f7;
+  --aw-on-accent: #013a5c;
+  --aw-bar-dark: #81d4fa;
+  --aw-tint: #e1f5fe;
+  --aw-canvas: #f5fbff;
+}
+
+body.aw-palette-amber {
+  --aw-bar: #b45309;
+  --aw-primary: #b45309;
+  --aw-primary-dark: #92400e;
+  --aw-accent: #f59e0b;
+  --aw-on-accent: #3d2600;
+  --aw-bar-dark: #ffcc80;
+  --aw-tint: #fff3e0;
+  --aw-canvas: #fffbf5;
+}
+
+/* Dark surfaces with palette-tinted accents (manual dark + auto system dark) */
+body.mdui-theme-layout-dark {
+  --aw-link: var(--aw-bar-dark);
+  --aw-focus: var(--aw-bar-dark);
+  --aw-field-label: rgba(255, 255, 255, 0.7);
+  --aw-select-fg: rgba(255, 255, 255, 0.92);
+  --aw-select-border: rgba(255, 255, 255, 0.54);
+  --aw-select-opt-bg: #424242;
+  --aw-divider: rgba(255, 255, 255, 0.12);
+  --aw-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='%23bdbdbd'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+  --aw-scheme: dark;
+  --aw-badge-ok: #81c784;
+  --aw-badge-warn: #ffb74d;
+  --aw-badge-err: #e57373;
+  --aw-badge-info: #64b5f6;
+  background-color: #303030 !important;
+}
+body.mdui-theme-layout-dark .mdui-appbar .mdui-toolbar.mdui-color-theme,
+body.mdui-theme-layout-dark .aw-drawer-banner.mdui-color-theme {
+  background-color: #212121 !important;
+  border-bottom: 2px solid var(--aw-bar-dark);
+}
+body.mdui-theme-layout-dark .aw-avatar-tint {
+  background-color: rgba(255, 255, 255, 0.10) !important;
+  color: var(--aw-bar-dark) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  body.mdui-theme-layout-auto {
+    --aw-link: var(--aw-bar-dark);
+    --aw-focus: var(--aw-bar-dark);
+    --aw-field-label: rgba(255, 255, 255, 0.7);
+    --aw-select-fg: rgba(255, 255, 255, 0.92);
+    --aw-select-border: rgba(255, 255, 255, 0.54);
+    --aw-select-opt-bg: #424242;
+    --aw-divider: rgba(255, 255, 255, 0.12);
+    --aw-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='%23bdbdbd'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+    --aw-scheme: dark;
+    --aw-badge-ok: #81c784;
+    --aw-badge-warn: #ffb74d;
+    --aw-badge-err: #e57373;
+    --aw-badge-info: #64b5f6;
+    background-color: #303030 !important;
+  }
+  body.mdui-theme-layout-auto .mdui-appbar .mdui-toolbar.mdui-color-theme,
+  body.mdui-theme-layout-auto .aw-drawer-banner.mdui-color-theme {
+    background-color: #212121 !important;
+    border-bottom: 2px solid var(--aw-bar-dark);
+  }
+  body.mdui-theme-layout-auto .aw-avatar-tint {
+    background-color: rgba(255, 255, 255, 0.10) !important;
+    color: var(--aw-bar-dark) !important;
+  }
+}
+
+/* 2. Theme surface & control bindings */
+body:not(.mdui-theme-layout-dark) {
+  background-color: var(--aw-canvas);
+}
+
+.mdui-appbar .mdui-toolbar.mdui-color-theme,
+.aw-drawer-banner.mdui-color-theme,
+.mdui-card-primary.mdui-color-theme {
+  background-color: var(--aw-bar) !important;
+  color: #ffffff !important;
+}
+
+.mdui-btn.mdui-color-theme,
+.mdui-chip.mdui-color-theme {
+  background-color: var(--aw-primary) !important;
+  color: #ffffff !important;
+}
+.mdui-btn.mdui-color-theme:hover {
+  background-color: var(--aw-primary-dark) !important;
+}
+
+.mdui-btn.mdui-color-theme-accent,
+.mdui-fab.mdui-color-theme-accent,
+.mdui-chip.mdui-color-theme-accent {
+  background-color: var(--aw-accent) !important;
+  color: var(--aw-on-accent) !important;
+}
+
+.mdui-textfield .mdui-icon {
+  color: var(--aw-field-label);
+}
+.mdui-text-color-theme,
+.mdui-list-item-active,
+.mdui-list-item-active .mdui-list-item-icon,
+.mdui-textfield-focus .mdui-textfield-label,
+.mdui-textfield-focus .mdui-icon {
+  color: var(--aw-link) !important;
+}
+
+.mdui-textfield-focus .mdui-textfield-input {
+  border-bottom-color: var(--aw-focus) !important;
+  box-shadow: 0 1px 0 0 var(--aw-focus) !important;
+}
+
+/* Keep floating labels clear of prefilled/autofilled values before MDUI JS syncs. */
+.mdui-textfield-floating-label:has(.mdui-textfield-input[value]:not([value=""])) .mdui-textfield-label,
+.mdui-textfield-floating-label:has(.mdui-textfield-input:autofill) .mdui-textfield-label {
+  transform: scale(0.75) translateY(0);
+}
+
+.mdui-checkbox input:checked + .mdui-checkbox-icon::after {
+  background-color: var(--aw-focus) !important;
+  border-color: var(--aw-focus) !important;
+}
+
+.mdui-radio input:checked + .mdui-radio-icon {
+  border-color: var(--aw-focus) !important;
+}
+.mdui-radio input:checked + .mdui-radio-icon::before {
+  background-color: var(--aw-focus) !important;
+}
+
+.mdui-progress-indeterminate::before,
+.mdui-progress-indeterminate::after {
+  background-color: var(--aw-focus) !important;
+}
+
+.aw-avatar-tint {
+  background-color: var(--aw-tint) !important;
+  color: var(--aw-primary) !important;
+}
+
+/* 3. Form controls, dialogs, cards, badges & layout utilities */
+.aw-field {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 12px;
+}
+.mdui-dialog .mdui-row .aw-field {
+  padding-top: 18px;
+  padding-bottom: 8px;
+  margin-bottom: 0;
+}
+.aw-field-label {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--aw-field-label);
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.aw-select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 36px;
+  padding: 6px 28px 6px 2px;
+  font-size: 15px;
+  line-height: 22px;
+  font-family: inherit;
+  color: var(--aw-select-fg);
+  background: transparent var(--aw-chevron) no-repeat right 2px center / 20px 20px;
+  border: none;
+  border-bottom: 1px solid var(--aw-select-border);
+  border-radius: 0;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  color-scheme: var(--aw-scheme);
+}
+.aw-select:hover { border-bottom-color: var(--aw-select-fg); }
+.aw-select:focus {
+  border-bottom-color: var(--aw-focus);
+  box-shadow: 0 1px 0 0 var(--aw-focus);
+}
+.aw-select option {
+  background-color: var(--aw-select-opt-bg);
+  color: var(--aw-select-fg);
+}
+.aw-select-inline {
+  width: auto;
+  min-width: 132px;
+}
+
+#aw-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 9999;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+#aw-progress.htmx-request {
+  opacity: 1;
+}
+
+.mono {
+  font-family: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}
+
+.aw-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.aw-card-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.aw-empty-full {
+  grid-column: 1 / -1;
+}
+
+.aw-meta {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  font-size: 13px;
+}
+
+.aw-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+}
+.aw-palette-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.aw-swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+a.mdui-chip {
+  text-decoration: none;
+}
+
+.aw-status-pill {
+  cursor: default !important;
+}
+
+.mdui-overlay.aw-dialog-overlay {
+  z-index: 5100 !important;
+  transition: opacity 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.28s cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+.mdui-dialog {
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.28s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  will-change: transform, opacity;
+}
+
+.mdui-btn.htmx-request,
+a.mdui-chip.htmx-request {
+  opacity: 0.72;
+}
+
+.mdui-toolbar .mdui-typo-title {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+.mdui-toolbar > .aw-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 8px 0 0;
+  overflow: visible;
+  line-height: 1;
+}
+.aw-toolbar-form {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+}
+.aw-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0;
+  color: inherit !important;
+}
+.aw-lang-btn {
+  font-weight: 500;
+  line-height: 1;
+}
+.aw-lang-zh {
+  font-size: 17px;
+}
+.aw-lang-en {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.aw-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.aw-badge-ok { background: rgba(76, 175, 80, 0.16); color: var(--aw-badge-ok); }
+.aw-badge-warn { background: rgba(255, 152, 0, 0.18); color: var(--aw-badge-warn); }
+.aw-badge-err { background: rgba(244, 67, 54, 0.16); color: var(--aw-badge-err); }
+.aw-badge-info { background: rgba(33, 150, 243, 0.16); color: var(--aw-badge-info); }
+
+.aw-captcha-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow-x: auto;
+}
+.aw-card-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.aw-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px 24px;
+  align-items: start;
+}
+.aw-form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px 24px;
+  align-items: start;
+}
+.aw-form-grid-2 .mdui-textfield,
+.aw-form-grid-3 .mdui-textfield,
+.aw-form-grid-2 .aw-field,
+.aw-form-grid-3 .aw-field {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  margin-bottom: 8px;
+}
+.aw-check-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  align-items: center;
+  padding: 6px 0 4px;
+}
+.aw-expand-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  margin-top: 8px;
+  border-top: 1px solid var(--aw-divider);
+}
+.aw-card-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--aw-divider);
+}
+.aw-card-footnote {
+  padding: 8px 16px 12px;
+  font-size: 12px;
+  opacity: 0.65;
+}
+
+/* 4. Layout utilities, router error hint & compliant footer */
+#app-shell {
+  min-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+}
+.aw-main {
+  flex: 1 0 auto;
+}
+.aw-m-0 {
+  margin: 0 !important;
+}
+.aw-row-between {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+}
+.aw-row-gap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.aw-inline-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.aw-icon-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.aw-badge-block {
+  display: block;
+}
+.aw-search-box {
+  max-width: 420px;
+  padding-top: 0;
+}
+.aw-empty-icon {
+  font-size: 48px;
+}
+@keyframes aw-auth-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.aw-auth-wrap {
+  max-width: 420px;
+  margin: clamp(16px, 6vh, 60px) auto 16px;
+}
+.aw-auth-card {
+  border-radius: 4px;
+  overflow: hidden;
+  animation: aw-auth-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.htmx-swapping .aw-auth-card {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.985);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aw-auth-card,
+  .htmx-swapping .aw-auth-card {
+    animation: none;
+    transition: none;
+  }
+}
+.aw-auth-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 24px 18px;
+}
+.aw-auth-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.aw-auth-body {
+  padding: 16px 24px 22px;
+}
+.aw-auth-submit {
+  height: 40px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.aw-gh-icon {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+.aw-auth-switch {
+  text-align: center;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--aw-divider);
+}
+.aw-task-box {
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.08);
+}
+.aw-task-meta {
+  font-size: 11px;
+}
+.aw-router-error {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--aw-badge-err);
+  margin-top: -4px;
+  margin-bottom: 8px;
+}
+.aw-app-footer {
+  flex-shrink: 0;
+  margin-top: auto;
+  border-top: 1px solid var(--aw-divider);
+  padding: 14px 0 calc(14px + env(safe-area-inset-bottom));
+  font-size: 12px;
+  color: var(--aw-field-label);
+}
+.aw-app-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+}
+.aw-app-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.aw-app-footer-link {
+  color: var(--aw-link);
+  text-decoration: none;
+}
+.aw-app-footer-link:hover {
+  text-decoration: underline;
+}
