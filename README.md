@@ -54,10 +54,10 @@ make check   # Runs ruff check, ruff format --check, mypy --strict, and pytest
 
 ## Deployment
 
-### Docker
+### Docker Compose (recommended)
 
-Create `config.yaml` before the first
-build.
+The included [`docker-compose.yml`](docker-compose.yml) is the recommended way to
+run WebUI. Create `config.yaml` before the first build.
 
 ```bash
 cp config.example.yaml config.yaml

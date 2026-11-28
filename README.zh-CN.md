@@ -54,9 +54,9 @@ make check   # 依次执行 ruff check、ruff format --check、mypy --strict 和
 
 ## 部署
 
-### Docker
+### Docker Compose（推荐）
 
-首次构建前必须先创建 `config.yaml`。
+随仓库提供的 [`docker-compose.yml`](docker-compose.yml) 是推荐的运行方式。首次构建前必须先创建 `config.yaml`。
 
 ```bash
 cp config.example.yaml config.yaml

@@ -1,3 +1,5 @@
+# WebUI runs as its own Compose project and container.
+# DO NOT bind it to the same port as the AegisWOL Server (probably 8080)!
 services:
   aegiswol-webui:
     build: .
