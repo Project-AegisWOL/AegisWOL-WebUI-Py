@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import fcntl
 import os
@@ -10,8 +11,9 @@ from pathlib import Path
 
 import aiosqlite
 
-from aegiswol_webui.db.migrations import apply_migrations
 from aegiswol_webui.errors import ConfigError
+
+SCHEMA_VERSION = 1
 
 
 def now_utc_ms() -> int:
@@ -36,7 +38,7 @@ class DatabaseManager:
         return self._conn
 
     async def connect(self) -> None:
-        """Create data_dir (0700), acquire flock, open SQLite in WAL mode, and apply migrations."""
+        """Acquire the instance lock and open or initialize the database."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
         try:
             os.chmod(self.data_dir, 0o700)
@@ -53,35 +55,33 @@ class DatabaseManager:
             ) from exc
         self._lock_fd = fd
 
-        conn = await aiosqlite.connect(str(self.db_path), isolation_level=None)
-        conn.row_factory = aiosqlite.Row
+        conn = None
         try:
+            conn = await aiosqlite.connect(self.db_path, isolation_level=None, timeout=5)
+            conn.row_factory = aiosqlite.Row
+            await conn.execute("PRAGMA foreign_keys = ON")
+            await conn.execute("PRAGMA synchronous = FULL")
+            [(version,)] = await conn.execute_fetchall("PRAGMA user_version")
+            if version != SCHEMA_VERSION:
+                if version != 0 or await conn.execute_fetchall(
+                    "SELECT 1 FROM sqlite_schema LIMIT 1"
+                ):
+                    raise ConfigError(
+                        "Unsupported SQLite schema. Use a fresh WebUI data directory."
+                    )
+                schema = Path(__file__).with_name("schema.sql")
+                await conn.executescript(
+                    await asyncio.to_thread(schema.read_text, encoding="utf-8")
+                )
             os.chmod(self.db_path, 0o600)
-        except OSError:
-            pass
-
-        await conn.execute("PRAGMA journal_mode = WAL")
-        await conn.execute("PRAGMA synchronous = FULL")
-        await conn.execute("PRAGMA busy_timeout = 5000")
-
-        # Keep foreign_keys OFF while migrations run so table-rebuild migrations
-        # (DROP TABLE + RENAME) never cascade-delete referencing rows, then verify
-        # referential integrity with PRAGMA foreign_key_check before committing.
-        await conn.execute("PRAGMA foreign_keys = OFF")
-        await conn.execute("BEGIN IMMEDIATE")
-        try:
-            await apply_migrations(conn, now_ms=now_utc_ms())
-            fk_cur = await conn.execute("PRAGMA foreign_key_check")
-            fk_issues = await fk_cur.fetchall()
-            if fk_issues:
-                raise RuntimeError(f"Foreign key check failed after migration: {fk_issues}")
-            await conn.execute("COMMIT")
-        except Exception:
-            await conn.execute("ROLLBACK")
-            await conn.close()
-            self._release_lock()
+            await conn.execute("PRAGMA journal_mode = WAL")
+        except BaseException:
+            try:
+                if conn is not None:
+                    await conn.close()
+            finally:
+                self._release_lock()
             raise
-        await conn.execute("PRAGMA foreign_keys = ON")
 
         self._conn = conn
 

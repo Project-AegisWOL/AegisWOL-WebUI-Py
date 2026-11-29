@@ -7,11 +7,12 @@ import html
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from aegiswol_webui.aegis_client.client import translate_upstream_error
 from aegiswol_webui.aegis_client.egress import async_validate_and_normalize_server_url
-from aegiswol_webui.aegis_client.validators import validate_ttl_seconds
+from aegiswol_webui.aegis_client.validators import validate_client_id, validate_ttl_seconds
 from aegiswol_webui.db.repositories import AegisServerRecord
 from aegiswol_webui.errors import (
     EgressBlockedError,
@@ -27,6 +28,7 @@ from aegiswol_webui.web_helpers import (
     decrypt_token,
     is_htmx,
     redirect_with_msg,
+    require_admin_csrf,
     require_auth,
     require_csrf,
     resolve_locale,
@@ -176,6 +178,8 @@ async def server_routers_json(server_id: str, request: Request) -> JSONResponse:
             },
             status_code=200,
         )
+    for client in clients:
+        client.pop("etag", None)
     return JSONResponse({"clients": clients})
 
 
@@ -212,6 +216,123 @@ async def routers_page(request: Request) -> Response:
     )
     ctx.update(servers=servers, routers_by_server=r_map, errors_by_server=e_map)
     return TEMPLATES.TemplateResponse(request, "routers.html", ctx)
+
+
+def router_mutation_error(
+    request: Request,
+    locale: str,
+    exc: UpstreamAegisError | EgressBlockedError | ValidationError | VaultError,
+) -> Response:
+    if isinstance(exc, UpstreamAegisError):
+        code = exc.upstream_code
+        if code in {
+            "client_already_exists",
+            "client_has_active_tasks",
+            "client_not_found",
+            "client_changed",
+            "client_etag_required",
+            "server_changed",
+        }:
+            message = t(locale, f"routers.{code}")
+        elif exc.status_code in {401, 403, 429, 503}:
+            message = translate_upstream_error(
+                exc.status_code,
+                "unavailable",
+                "",
+                retry_after=exc.retry_after,
+                locale=locale,
+            )
+        elif code == "invalid_request":
+            message = t(locale, "routers.invalid_request")
+        else:
+            message = t(locale, "routers.mutation_failed")
+    elif isinstance(exc, ValidationError):
+        message = t(locale, "routers.invalid_request")
+    elif isinstance(exc, VaultError):
+        message = t(locale, "routers.token_unavailable")
+    else:
+        message = exc.message
+    if is_htmx(request):
+        status = exc.status_code if isinstance(exc, (UpstreamAegisError, ValidationError)) else 502
+        return Response(status_code=status, headers=toast_headers(message))
+    return redirect_with_msg("/routers", msg=message)
+
+
+@router.post("/routers/{server_id}/create")
+async def router_create(server_id: str, request: Request) -> Response:
+    state = get_webui_state(request)
+    sess, user, form = await require_admin_csrf(request, state)
+    srv = await state.repo.get_user_server(user.id, server_id)
+    if srv is None:
+        raise HTTPException(status_code=404)
+    locale = resolve_locale(request, state.config, user)
+    try:
+        if form.get("server_url") != srv.base_url:
+            raise UpstreamAegisError(412, "server_changed", "Server URL has changed")
+        cid = validate_client_id(form.get("client_id"))
+        description = form.get("description", "")
+        if len(description) > 256:
+            raise ValidationError()
+        ctx = await base_ctx(
+            request,
+            state,
+            page_title=t(locale, "routers.credentials"),
+            user=user,
+            session=sess,
+            active_nav="routers",
+        )
+        psk = await state.aegis_client.create_client(
+            srv.base_url,
+            decrypt_token(state, user, srv),
+            client_id=cid,
+            description=description,
+            tls_verify=srv.tls_verify,
+            locale=locale,
+        )
+    except (UpstreamAegisError, EgressBlockedError, ValidationError, VaultError) as exc:
+        return router_mutation_error(request, locale, exc)
+    ctx.update(
+        srv=srv,
+        client_id=cid,
+        psk=psk,
+        current_url="/routers",
+        lang_switch_url=f"/routers?lang={'en-US' if locale == 'zh-CN' else 'zh-CN'}",
+    )
+    return TEMPLATES.TemplateResponse(
+        request,
+        "router_credentials.html",
+        ctx,
+        status_code=201,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.delete("/routers/{server_id}/{client_id}")
+async def router_delete(server_id: str, client_id: str, request: Request) -> Response:
+    state = get_webui_state(request)
+    _, user, _ = await require_admin_csrf(request, state)
+    srv = await state.repo.get_user_server(user.id, server_id)
+    if srv is None:
+        raise HTTPException(status_code=404)
+    locale = resolve_locale(request, state.config, user)
+    try:
+        tags = request.headers.getlist("if-match")
+        if len(tags) != 1:
+            raise UpstreamAegisError(428, "client_etag_required", "Refresh the client list")
+        await state.aegis_client.delete_client(
+            srv.base_url,
+            decrypt_token(state, user, srv),
+            client_id=client_id,
+            etag=tags[0],
+            tls_verify=srv.tls_verify,
+            locale=locale,
+        )
+    except (UpstreamAegisError, EgressBlockedError, ValidationError, VaultError) as exc:
+        return router_mutation_error(request, locale, exc)
+    redirect = redirect_with_msg("/routers", msg=t(locale, "routers.deleted", client_id=client_id))
+    if is_htmx(request):
+        return Response(status_code=204, headers={"HX-Redirect": redirect.headers["location"]})
+    return redirect
 
 
 @router.get("/tasks")

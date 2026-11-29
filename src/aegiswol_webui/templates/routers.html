@@ -2,7 +2,14 @@
 {% block content %}
 <h1 class="mdui-typo-headline mdui-m-b-2">{{ t('routers.title') }}</h1>
 {% for srv in servers %}
-  <div class="mdui-typo-subheading mdui-m-y-1">{{ srv.name }} <span class="mono mdui-text-color-theme-secondary">({{ srv.base_url }})</span></div>
+  <div class="aw-row-between mdui-m-y-1">
+    <div class="mdui-typo-subheading">{{ srv.name }} <span class="mono mdui-text-color-theme-secondary">({{ srv.base_url }})</span></div>
+    {% if user.role == 'admin' and srv.id not in errors_by_server %}
+    <button type="button" class="mdui-btn mdui-color-theme mdui-ripple" data-aw-dialog="#dlg-add-router-{{ srv.id }}">
+      <i class="mdui-icon mdui-icon-left material-icons">add</i>{{ t('routers.add') }}
+    </button>
+    {% endif %}
+  </div>
   {% if srv.id in errors_by_server %}
   <div class="mdui-card mdui-p-a-2 mdui-m-b-2 mdui-text-color-red">{{ errors_by_server[srv.id] }}</div>
   {% else %}
@@ -16,6 +23,7 @@
           <th>{{ t('routers.col.last_seen') }}</th>
           <th>{{ t('routers.col.last_ip') }}</th>
           <th>{{ t('routers.col.pending') }}</th>
+          {% if user.role == 'admin' %}<th>{{ t('routers.actions') }}</th>{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -25,18 +33,65 @@
           <td>{{ c.description or '—' }}</td>
           <td>
             <span class="aw-badge {{ 'aw-badge-ok' if c.online else 'aw-badge-err' }}">{{ t('routers.online') if c.online else t('routers.offline') }}</span>
-            <span class="aw-badge {{ 'aw-badge-info' if c.enabled else 'aw-badge-warn' }}">{{ t('routers.enabled') if c.enabled else t('routers.disabled') }}</span>
           </td>
           <td class="mono">{{ fmt_time(c.last_seen_at) }}</td>
           <td class="mono">{{ c.last_ip or '—' }}</td>
           <td class="mono">{{ c.pending_task_count or 0 }}</td>
+          {% if user.role == 'admin' %}
+          <td>
+            <button
+              type="button"
+              class="mdui-btn mdui-btn-icon mdui-ripple mdui-text-color-red"
+              title="{{ t('routers.delete', client_id=c.client_id) }}"
+              aria-label="{{ t('routers.delete', client_id=c.client_id) }}"
+              hx-delete="/routers/{{ srv.id }}/{{ c.client_id }}"
+              hx-headers='{{ {"If-Match": c.etag}|tojson }}'
+              hx-confirm="{{ t('routers.delete_confirm', client_id=c.client_id, server=srv.name) }}"
+              hx-disabled-elt="this"
+            ><i class="mdui-icon material-icons">delete</i></button>
+          </td>
+          {% endif %}
         </tr>
         {% else %}
-        <tr><td colspan="6">{{ t('routers.empty') }}</td></tr>
+        <tr><td colspan="{{ 7 if user.role == 'admin' else 6 }}">{{ t('routers.empty') }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% if user.role == 'admin' %}
+  <div class="mdui-dialog" id="dlg-add-router-{{ srv.id }}">
+    <div class="mdui-dialog-title">{{ t('routers.add') }} · {{ srv.name }}</div>
+    <div class="mdui-dialog-content">
+      <form
+        id="form-add-router-{{ srv.id }}"
+        method="post"
+        action="/routers/{{ srv.id }}/create"
+        hx-post="/routers/{{ srv.id }}/create"
+        hx-target="#main-content"
+        hx-select="#main-content"
+        hx-swap="outerHTML"
+        hx-push-url="false"
+        hx-disabled-elt="button[form='form-add-router-{{ srv.id }}']"
+      >
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="server_url" value="{{ srv.base_url }}">
+        <div class="mdui-textfield">
+          <label class="mdui-textfield-label" for="router-id-{{ srv.id }}">{{ t('routers.col.client_id') }}</label>
+          <input class="mdui-textfield-input mono" id="router-id-{{ srv.id }}" name="client_id" pattern="[a-z0-9][a-z0-9_\-]{0,63}" maxlength="64" required>
+          <div class="mdui-textfield-helper">{{ t('routers.id_hint') }}</div>
+        </div>
+        <div class="mdui-textfield">
+          <label class="mdui-textfield-label" for="router-description-{{ srv.id }}">{{ t('routers.col.desc') }}</label>
+          <input class="mdui-textfield-input" id="router-description-{{ srv.id }}" name="description" maxlength="256">
+        </div>
+      </form>
+    </div>
+    <div class="mdui-dialog-actions">
+      <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('devices.cancel_btn') }}</button>
+      <button type="submit" form="form-add-router-{{ srv.id }}" class="mdui-btn mdui-color-theme mdui-ripple">{{ t('routers.add') }}</button>
+    </div>
+  </div>
+  {% endif %}
   {% endif %}
 {% else %}
   <div class="mdui-card mdui-p-a-3">{{ t('routers.no_servers') }}</div>

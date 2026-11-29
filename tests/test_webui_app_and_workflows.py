@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import uuid
 from pathlib import Path
 
 import httpx
@@ -15,6 +16,7 @@ from aegiswol_webui.auth.sessions import (
     LOCALE_COOKIE_NAME,
     SESSION_COOKIE_NAME,
     derive_csrf_token,
+    generate_opaque_token,
 )
 from aegiswol_webui.cli import main as cli_main
 from aegiswol_webui.config import (
@@ -52,7 +54,7 @@ def _mock_aegis_server_transport() -> tuple[httpx.MockTransport, list[dict[str, 
                         {
                             "client_id": "home-router-01",
                             "description": "Living Room OpenWrt",
-                            "enabled": True,
+                            "etag": '"00000000000000000000000000000000"',
                             "online": True,
                             "poll_in_progress": True,
                             "last_seen_at": "2026-11-26T12:00:00Z",
@@ -391,6 +393,165 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
                 r_settings.text,
             )
             assert (await client.get("/admin")).status_code == 200
+
+
+async def test_router_management_permissions_and_credentials(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        server=ServerConfig(public_base_url="http://testserver", data_dir=tmp_path / "data"),
+        security=SecurityConfig(vault_key_file=tmp_path / "vault.key", secure_cookies=False),
+        auth=AuthConfig(),
+        egress=EgressConfig(mode="homelab", allow_private_networks=True),
+        ui=UIConfig(),
+        trusted_proxy_networks=(),
+        vault_primary_key_id="v1",
+        vault_keyring={"v1": parse_master_key(generate_vault_key_b64())},
+    )
+    psk = generate_vault_key_b64()
+    token = generate_opaque_token()
+    etag = f'"{uuid.uuid4().hex}"'
+    base_url = "https://192.168.1.10/relay"
+    upstream_path = "/relay/api/v1/admin/clients"
+    writes = []
+    nodes: dict[str, dict[str, str]] = {}
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == f"Bearer {token}"
+        if request.method == "GET":
+            assert request.url.path == upstream_path
+            return httpx.Response(200, json={"clients": list(nodes.values())})
+        writes.append(request.method)
+        if request.method == "POST":
+            assert request.url.path == upstream_path
+            data = json.loads(request.content)
+            cid = data["client_id"]
+            if cid in nodes:
+                return httpx.Response(
+                    409, json={"error": {"code": "client_already_exists", "message": psk}}
+                )
+            nodes[cid] = {**data, "psk": psk, "etag": etag}
+            return httpx.Response(201, json=nodes[cid])
+        assert request.method == "DELETE" and request.url.path == f"{upstream_path}/gateway"
+        if request.headers["if-match"] != etag:
+            return httpx.Response(412, json={"error": {"code": "client_changed"}})
+        del nodes["gateway"]
+        return httpx.Response(204)
+
+    app = create_app(cfg, aegis_transport=httpx.MockTransport(upstream))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as client,
+    ):
+        state = app.state.webui
+        accounts = {}
+        for role in ("admin", "user"):
+            user = await state.repo.create_user(
+                username=role,
+                display_name=role,
+                password_hash=None,
+                role=role,
+                locale_preference="en-US",
+            )
+            sid = str(uuid.uuid4())
+            encrypted, kid, hint = state.vault.encrypt_token(token, user_id=user.id, server_id=sid)
+            await state.repo.create_server(
+                server_id=sid,
+                user_id=user.id,
+                name="Home",
+                base_url=base_url,
+                admin_token_enc=encrypted,
+                admin_token_key_id=kid,
+                admin_token_hint=hint,
+            )
+            cookie = generate_opaque_token()
+            session = await state.repo.create_session(
+                user_id=user.id,
+                raw_token=cookie,
+                csrf_secret=generate_opaque_token(),
+                ip_address="127.0.0.1",
+                user_agent="test",
+                ttl_hours=1,
+            )
+            headers = {
+                "HX-Request": "true",
+                "X-CSRF-Token": derive_csrf_token(session.csrf_secret, session.id),
+            }
+            accounts[role] = (user, sid, cookie, headers)
+
+        admin, sid, cookie, headers = accounts["admin"]
+        _, other_sid, other_cookie, other_headers = accounts["user"]
+        form = {"client_id": "gateway", "description": "Home OpenWrt", "server_url": base_url}
+        client.cookies.set(SESSION_COOKIE_NAME, cookie)
+        assert (await client.post(f"/routers/{sid}/create", data=form)).status_code == 403
+        assert (await client.delete(f"/routers/{sid}/gateway")).status_code == 403
+        assert (
+            await client.post(f"/routers/{other_sid}/create", data=form, headers=headers)
+        ).status_code == 404
+        assert (
+            await client.delete(f"/routers/{other_sid}/gateway", headers=headers)
+        ).status_code == 404
+        assert writes == []
+        assert f"/routers/{sid}/create" in (await client.get("/routers")).text
+        moved = await client.post(
+            f"/routers/{sid}/create",
+            data={**form, "server_url": "https://192.168.1.20"},
+            headers=headers,
+        )
+        assert moved.status_code == 412 and writes == []
+
+        created = await client.post(f"/routers/{sid}/create", data=form, headers=headers)
+        assert created.status_code == 201
+        assert created.headers["cache-control"] == "no-store"
+        assert 'hx-history="false"' in created.text
+        assert f"server_url = {base_url}\nclient_id = gateway\npsk = {psk}" in created.text
+        assert token not in created.text
+        duplicate = await client.post(f"/routers/{sid}/create", data=form, headers=headers)
+        assert duplicate.status_code == 409
+        assert "already registered" in duplicate.headers["hx-trigger"]
+        assert psk not in duplicate.headers["hx-trigger"]
+        page = await client.get("/routers")
+        assert f'hx-delete="/routers/{sid}/gateway"' in page.text
+        assert "If-Match" in page.text and etag.strip('"') in page.text
+        assert "hx-confirm=" in page.text and psk not in page.text
+        listed = await client.get(f"/api/ui/servers/{sid}/routers-json")
+        assert listed.status_code == 200 and psk not in listed.text
+        assert "etag" not in listed.json()["clients"][0]
+
+        client.cookies.set(SESSION_COOKIE_NAME, other_cookie)
+        page = await client.get("/routers")
+        assert "gateway" in page.text and "hx-delete=" not in page.text
+        assert f"/routers/{other_sid}/create" not in page.text
+        assert (
+            await client.post(f"/routers/{other_sid}/create", data=form, headers=other_headers)
+        ).status_code == 403
+        assert (
+            await client.delete(f"/routers/{other_sid}/gateway", headers=other_headers)
+        ).status_code == 403
+        assert writes == ["POST", "POST"]
+
+        device = await state.repo.create_device(
+            user_id=admin.id,
+            server_id=sid,
+            client_id="gateway",
+            name="NAS",
+            icon="storage",
+            mac="02:00:00:00:00:01",
+            broadcast_ipv4="192.168.1.255",
+        )
+        client.cookies.set(SESSION_COOKIE_NAME, cookie)
+        unconditioned = await client.delete(f"/routers/{sid}/gateway", headers=headers)
+        assert unconditioned.status_code == 428 and writes == ["POST", "POST"]
+        stale = await client.delete(
+            f"/routers/{sid}/gateway", headers={**headers, "If-Match": f'"{uuid.uuid4().hex}"'}
+        )
+        assert stale.status_code == 412 and "gateway" in nodes
+        deleted = await client.delete(
+            f"/routers/{sid}/gateway", headers={**headers, "If-Match": etag}
+        )
+        assert deleted.status_code == 204 and deleted.headers["hx-redirect"].startswith("/routers")
+        assert "gateway" not in (await client.get("/routers")).text
+        assert await state.repo.get_user_device(admin.id, device.id) == device
 
 
 def test_cli_commands_and_vault_rotation(tmp_path: Path, monkeypatch: object) -> None:

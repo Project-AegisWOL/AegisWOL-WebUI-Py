@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import re
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
@@ -11,6 +13,7 @@ import httpx
 from aegiswol_webui.aegis_client.egress import async_validate_and_normalize_server_url_detailed
 from aegiswol_webui.aegis_client.pinned_transport import PinnedAsyncTransport
 from aegiswol_webui.aegis_client.validators import (
+    CLIENT_ID_RE,
     generate_idempotency_key,
     normalize_mac,
     validate_broadcast_ipv4,
@@ -23,6 +26,39 @@ from aegiswol_webui.config import EgressConfig
 from aegiswol_webui.errors import EgressBlockedError, UpstreamAegisError
 
 MAX_UPSTREAM_RESPONSE_BYTES = 1024 * 1024  # 1 MiB
+# The Server supports 8,192 clients with descriptions up to 256 characters.
+MAX_CLIENT_LIST_BYTES = 16 * MAX_UPSTREAM_RESPONSE_BYTES
+CLIENT_ETAG = re.compile(r'"[0-9a-f]{32}"')
+
+
+async def read_admin_response(
+    client: httpx.AsyncClient,
+    method: str,
+    base_url: str,
+    path: str,
+    *,
+    headers: dict[str, str],
+    body: dict[str, Any] | None = None,
+) -> httpx.Response:
+    async with client.stream(
+        method,
+        f"{base_url}/api/v1/admin{path}",
+        headers={**headers, "Accept-Encoding": "identity"},
+        json=body,
+    ) as resp:
+        limit = (
+            MAX_CLIENT_LIST_BYTES
+            if method == "GET" and path == "/clients" and resp.status_code == 200
+            else MAX_UPSTREAM_RESPONSE_BYTES
+        )
+        if resp.headers.get("content-encoding", "identity").lower() != "identity":
+            raise UpstreamAegisError(502, "unexpected_encoding", "Expected uncompressed response")
+        content = bytearray()
+        async for chunk in resp.aiter_bytes():
+            if len(content) + len(chunk) > limit:
+                raise UpstreamAegisError(502, "oversized_response", "Upstream response too large")
+            content.extend(chunk)
+        return httpx.Response(resp.status_code, headers=resp.headers, content=bytes(content))
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,12 +107,6 @@ def translate_upstream_error(
             "未找到该唤醒任务，可能已超过服务端保留期被清理（404 task_not_found）。"
             if zh
             else "Wake task not found; it may have passed server retention (404 task_not_found)."
-        )
-    if status_code == 409 and code == "client_disabled":
-        return (
-            "目标路由器已被服务器管理员禁用（409 client_disabled）。"
-            if zh
-            else "Target router client is disabled on the server (409 client_disabled)."
         )
     if status_code == 409 and code == "idempotency_conflict":
         return (
@@ -158,10 +188,11 @@ class AegisServerClient:
         return headers
 
     def _parse_json_or_raise(
-        self, resp: httpx.Response, *, locale: str = "zh-CN"
+        self,
+        resp: httpx.Response,
+        *,
+        locale: str = "zh-CN",
     ) -> dict[str, Any]:
-        if len(resp.content) > MAX_UPSTREAM_RESPONSE_BYTES:
-            raise UpstreamAegisError(502, "oversized_response", "Upstream response exceeded 1 MiB")
         if 300 <= resp.status_code < 400:
             raise UpstreamAegisError(
                 502,
@@ -194,7 +225,9 @@ class AegisServerClient:
                 code = str(err_obj.get("code") or code)
                 msg = str(err_obj.get("message") or msg)
             retry_hdr = resp.headers.get("retry-after")
-            retry_val = int(retry_hdr) if (retry_hdr and retry_hdr.isdigit()) else None
+            retry_val = (
+                int(retry_hdr) if retry_hdr and re.fullmatch(r"[0-9]{1,10}", retry_hdr) else None
+            )
             friendly = translate_upstream_error(
                 resp.status_code,
                 code,
@@ -252,10 +285,14 @@ class AegisServerClient:
                 r_resp = await client.get(f"{norm_url}/readyz")
                 ready_ok = r_resp.status_code == 200
                 ready_not_exposed = r_resp.status_code in (403, 404)
-                c_resp = await client.get(
-                    f"{norm_url}/api/v1/admin/clients",
+                c_resp = await read_admin_response(
+                    client,
+                    "GET",
+                    norm_url,
+                    "/clients",
                     headers=self._admin_headers(admin_token),
                 )
+                data = self._parse_json_or_raise(c_resp, locale=locale)
             except httpx.HTTPError as exc:
                 return ConnectionTestResult(
                     ok=False,
@@ -272,9 +309,6 @@ class AegisServerClient:
                         else f"Failed to connect to AegisWOL Server: {exc}"
                     ),
                 )
-
-            try:
-                data = self._parse_json_or_raise(c_resp, locale=locale)
             except UpstreamAegisError as exc:
                 return ConnectionTestResult(
                     ok=False,
@@ -305,9 +339,9 @@ class AegisServerClient:
                 )
             elif ok:
                 msg = (
-                    f"连接成功：服务健康，已发现 {total} 台路由器（{online} 台在线）"
+                    f"连接成功：服务健康（已跳过未公开的 readyz），已发现 {total} 台路由器（{online} 台在线）"
                     if zh
-                    else f"Connected: server healthy, {total} routers discovered ({online} online)"
+                    else f"Connected: server healthy (private readyz skipped), {total} routers discovered ({online} online)"
                 )
             else:
                 failed = [
@@ -335,16 +369,18 @@ class AegisServerClient:
                 message=msg,
             )
 
-    async def list_clients(
+    async def _request_admin(
         self,
+        method: str,
+        path: str,
         base_url: str,
         admin_token: str,
         *,
-        tls_verify: bool = True,
-        locale: str = "zh-CN",
+        tls_verify: bool,
+        body: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
         timeout_seconds: float | None = None,
-    ) -> list[dict[str, Any]]:
-        """Call GET /api/v1/admin/clients."""
+    ) -> httpx.Response:
         (
             norm_url,
             target_host,
@@ -357,15 +393,110 @@ class AegisServerClient:
             pinned_ip=validated_ip,
         ) as client:
             try:
-                resp = await client.get(
-                    f"{norm_url}/api/v1/admin/clients",
-                    headers=self._admin_headers(admin_token),
+                return await read_admin_response(
+                    client,
+                    method,
+                    norm_url,
+                    path,
+                    headers=self._admin_headers(admin_token, extra=headers),
+                    body=body,
                 )
             except httpx.HTTPError as exc:
                 raise UpstreamAegisError(502, "network_error", f"Network error: {exc}") from exc
-            data = self._parse_json_or_raise(resp, locale=locale)
-            raw = data.get("clients")
-            return [c for c in raw if isinstance(c, dict)] if isinstance(raw, list) else []
+
+    async def list_clients(
+        self,
+        base_url: str,
+        admin_token: str,
+        *,
+        tls_verify: bool = True,
+        locale: str = "zh-CN",
+        timeout_seconds: float | None = None,
+    ) -> list[dict[str, Any]]:
+        resp = await self._request_admin(
+            "GET",
+            "/clients",
+            base_url,
+            admin_token,
+            tls_verify=tls_verify,
+            timeout_seconds=timeout_seconds,
+        )
+        raw = self._parse_json_or_raise(resp, locale=locale).get("clients")
+        if not isinstance(raw, list):
+            raise UpstreamAegisError(502, "invalid_client_list", "Invalid Server client list")
+        for entry in raw:
+            cid = entry.get("client_id") if isinstance(entry, dict) else None
+            etag = entry.get("etag") if isinstance(entry, dict) else None
+            if not (
+                isinstance(cid, str)
+                and CLIENT_ID_RE.fullmatch(cid)
+                and isinstance(etag, str)
+                and CLIENT_ETAG.fullmatch(etag)
+            ):
+                raise UpstreamAegisError(502, "invalid_client_list", "Invalid Server client list")
+            entry.pop("psk", None)
+        return raw
+
+    async def create_client(
+        self,
+        base_url: str,
+        admin_token: str,
+        *,
+        client_id: str,
+        description: str,
+        tls_verify: bool,
+        locale: str,
+    ) -> str:
+        cid = validate_client_id(client_id)
+        resp = await self._request_admin(
+            "POST",
+            "/clients",
+            base_url,
+            admin_token,
+            tls_verify=tls_verify,
+            body={"client_id": cid, "description": description},
+        )
+        data = self._parse_json_or_raise(resp, locale=locale)
+        psk = data.get("psk")
+        if (
+            resp.status_code == 201
+            and data.get("client_id") == cid
+            and isinstance(psk, str)
+            and len(psk) == 44
+        ):
+            try:
+                key = base64.b64decode(psk, validate=True)
+            except ValueError:
+                pass
+            else:
+                if len(key) == 32 and base64.b64encode(key).decode("ascii") == psk:
+                    return psk
+        raise UpstreamAegisError(502, "invalid_client_credentials", "Invalid Client credentials")
+
+    async def delete_client(
+        self,
+        base_url: str,
+        admin_token: str,
+        *,
+        client_id: str,
+        etag: str,
+        tls_verify: bool,
+        locale: str,
+    ) -> None:
+        cid = validate_client_id(client_id)
+        if not CLIENT_ETAG.fullmatch(etag):
+            raise UpstreamAegisError(428, "client_etag_required", "Refresh the client list")
+        resp = await self._request_admin(
+            "DELETE",
+            f"/clients/{cid}",
+            base_url,
+            admin_token,
+            tls_verify=tls_verify,
+            headers={"If-Match": etag},
+        )
+        if resp.status_code != 204:
+            self._parse_json_or_raise(resp, locale=locale)
+            raise UpstreamAegisError(502, "unexpected_response", "Expected HTTP 204")
 
     async def create_wake_task(
         self,
@@ -382,11 +513,6 @@ class AegisServerClient:
         locale: str = "zh-CN",
     ) -> tuple[dict[str, Any], bool, str]:
         """Call POST /api/v1/admin/wake. Return (task_dict, idempotency_replayed, idempotency_key)."""
-        (
-            norm_url,
-            target_host,
-            validated_ip,
-        ) = await async_validate_and_normalize_server_url_detailed(base_url, self.egress_cfg)
         clean_cid = validate_client_id(client_id)
         clean_mac = normalize_mac(mac)
         clean_bcast = validate_broadcast_ipv4(broadcast_ipv4)
@@ -401,27 +527,18 @@ class AegisServerClient:
             "port": clean_port,
             "ttl_seconds": clean_ttl,
         }
-        async with self._make_client(
-            tls_verify=tls_verify, pinned_host=target_host, pinned_ip=validated_ip
-        ) as client:
-            try:
-                resp = await client.post(
-                    f"{norm_url}/api/v1/admin/wake",
-                    headers=self._admin_headers(
-                        admin_token,
-                        extra={
-                            "Idempotency-Key": idem,
-                            "Content-Type": "application/json",
-                        },
-                    ),
-                    json=body,
-                )
-            except httpx.HTTPError as exc:
-                raise UpstreamAegisError(502, "network_error", f"Network error: {exc}") from exc
-
-            task = self._parse_json_or_raise(resp, locale=locale)
-            replayed = resp.headers.get("idempotency-replayed", "").lower() == "true"
-            return task, replayed, idem
+        resp = await self._request_admin(
+            "POST",
+            "/wake",
+            base_url,
+            admin_token,
+            tls_verify=tls_verify,
+            headers={"Idempotency-Key": idem},
+            body=body,
+        )
+        task = self._parse_json_or_raise(resp, locale=locale)
+        replayed = resp.headers.get("idempotency-replayed", "").lower() == "true"
+        return task, replayed, idem
 
     async def get_task(
         self,
@@ -433,23 +550,11 @@ class AegisServerClient:
         locale: str = "zh-CN",
     ) -> dict[str, Any]:
         """Call GET /api/v1/admin/tasks/{task_id}."""
-        (
-            norm_url,
-            target_host,
-            validated_ip,
-        ) = await async_validate_and_normalize_server_url_detailed(base_url, self.egress_cfg)
         clean_tid = validate_task_id(task_id)
-        async with self._make_client(
-            tls_verify=tls_verify, pinned_host=target_host, pinned_ip=validated_ip
-        ) as client:
-            try:
-                resp = await client.get(
-                    f"{norm_url}/api/v1/admin/tasks/{clean_tid}",
-                    headers=self._admin_headers(admin_token),
-                )
-            except httpx.HTTPError as exc:
-                raise UpstreamAegisError(502, "network_error", f"Network error: {exc}") from exc
-            return self._parse_json_or_raise(resp, locale=locale)
+        resp = await self._request_admin(
+            "GET", f"/tasks/{clean_tid}", base_url, admin_token, tls_verify=tls_verify
+        )
+        return self._parse_json_or_raise(resp, locale=locale)
 
     async def list_tasks(
         self,
@@ -464,11 +569,6 @@ class AegisServerClient:
         locale: str = "zh-CN",
     ) -> tuple[list[dict[str, Any]], str | None]:
         """Call GET /api/v1/admin/tasks with optional filters and cursor pagination."""
-        (
-            norm_url,
-            target_host,
-            validated_ip,
-        ) = await async_validate_and_normalize_server_url_detailed(base_url, self.egress_cfg)
         q: dict[str, str] = {"limit": str(max(1, min(100, int(limit))))}
         if client_id and client_id.strip():
             q["client_id"] = validate_client_id(client_id)
@@ -476,21 +576,11 @@ class AegisServerClient:
             q["status"] = status.strip()
         if cursor and cursor.strip():
             q["cursor"] = cursor.strip()
-        qs = urlencode(q)
-        async with self._make_client(
-            tls_verify=tls_verify, pinned_host=target_host, pinned_ip=validated_ip
-        ) as client:
-            try:
-                resp = await client.get(
-                    f"{norm_url}/api/v1/admin/tasks?{qs}",
-                    headers=self._admin_headers(admin_token),
-                )
-            except httpx.HTTPError as exc:
-                raise UpstreamAegisError(502, "network_error", f"Network error: {exc}") from exc
-            data = self._parse_json_or_raise(resp, locale=locale)
-            raw_tasks = data.get("tasks")
-            tasks = (
-                [t for t in raw_tasks if isinstance(t, dict)] if isinstance(raw_tasks, list) else []
-            )
-            next_cursor = str(data["next_cursor"]) if data.get("next_cursor") else None
-            return tasks, next_cursor
+        resp = await self._request_admin(
+            "GET", f"/tasks?{urlencode(q)}", base_url, admin_token, tls_verify=tls_verify
+        )
+        data = self._parse_json_or_raise(resp, locale=locale)
+        raw = data.get("tasks")
+        tasks = [t for t in raw if isinstance(t, dict)] if isinstance(raw, list) else []
+        next_cursor = str(data["next_cursor"]) if data.get("next_cursor") else None
+        return tasks, next_cursor

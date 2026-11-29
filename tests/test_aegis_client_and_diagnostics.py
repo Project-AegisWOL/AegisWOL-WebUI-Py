@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from aegiswol_webui.aegis_client.client import AegisServerClient
+from aegiswol_webui.aegis_client.client import MAX_CLIENT_LIST_BYTES, AegisServerClient
 from aegiswol_webui.aegis_client.diagnostics import diagnose_task
 from aegiswol_webui.aegis_client.validators import (
     normalize_mac,
@@ -117,7 +117,7 @@ async def test_aegis_server_client_wake_redirect_block_and_error_translation() -
                         {
                             "client_id": "home-router-01",
                             "description": "Main OpenWrt",
-                            "enabled": True,
+                            "etag": '"00000000000000000000000000000000"',
                             "online": True,
                             "poll_in_progress": True,
                             "last_seen_at": "2026-11-26T12:00:00Z",
@@ -212,12 +212,54 @@ async def test_connection_treats_proxy_hidden_readyz_as_skipped(ready_status: in
     assert "已跳过" in res.message
 
 
+async def test_client_list_supports_full_capacity_and_rejects_oversize() -> None:
+    entries = [
+        {
+            "client_id": f"{i:064d}",
+            "description": "\0" * 256,
+            "online": True,
+            "etag": '"00000000000000000000000000000000"',
+        }
+        for i in range(8192)
+    ]
+    data = json.dumps({"clients": entries}).encode()
+    assert 1024 * 1024 < len(data) < MAX_CLIENT_LIST_BYTES
+    oversized = False
+
+    class ResponseBody(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            if oversized:
+                chunk = b"x" * (64 * 1024)
+                for _ in range(MAX_CLIENT_LIST_BYTES // len(chunk) + 1):
+                    yield chunk
+                pytest.fail("oversized response was read to the end")
+            else:
+                yield data
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/clients"):
+            assert request.headers["accept-encoding"] == "identity"
+            return httpx.Response(200, stream=ResponseBody())
+        return httpx.Response(200, json={"status": "ok"})
+
+    client = AegisServerClient(EgressConfig(), transport=httpx.MockTransport(handler))
+    args = ("https://192.168.1.10", "valid-admin-token-123")
+    assert len(await client.list_clients(*args)) == 8192
+    assert (await client.test_connection(*args)).total_clients == 8192
+    oversized = True
+    with pytest.raises(UpstreamAegisError) as exc:
+        await client.list_clients(*args)
+    assert exc.value.upstream_code == "oversized_response"
+
+
 async def test_connection_still_fails_on_unready_server() -> None:
     """A genuine 503 from /readyz must remain a failure."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path in {"/healthz", "/api/v1/admin/clients"}:
-            return httpx.Response(200, json={"clients": []} if "clients" in request.url.path else {})
+            return httpx.Response(
+                200, json={"clients": []} if "clients" in request.url.path else {}
+            )
         if request.url.path == "/readyz":
             return httpx.Response(503)
         return httpx.Response(404)

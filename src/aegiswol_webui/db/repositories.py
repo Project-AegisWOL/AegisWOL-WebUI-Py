@@ -988,7 +988,7 @@ class Repository:
         port: int,
         ttl_seconds: int,
         status: str,
-    ) -> WakeHistoryRecord:
+    ) -> None:
         hid, now = str(uuid.uuid4()), now_utc_ms()
         await self._exec(
             "INSERT INTO wake_history_cache (id, user_id, server_id, device_id, device_name, task_id, "
@@ -1012,9 +1012,6 @@ class Repository:
                 now,
             ),
         )
-        row = await self._one("SELECT * FROM wake_history_cache WHERE id = ?", (hid,))
-        assert row is not None
-        return WakeHistoryRecord.from_row(row)
 
     async def update_wake_history_status(
         self,

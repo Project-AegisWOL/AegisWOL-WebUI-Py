@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import aiosqlite
 import pytest
 from fastapi import Request
 from starlette.datastructures import Headers
@@ -16,7 +17,7 @@ from aegiswol_webui.config import EgressConfig
 from aegiswol_webui.crypto.vault import parse_master_key
 from aegiswol_webui.db.connection import DatabaseManager
 from aegiswol_webui.db.repositories import Repository
-from aegiswol_webui.errors import CsrfError, EgressBlockedError
+from aegiswol_webui.errors import ConfigError, CsrfError, EgressBlockedError
 
 
 def _request(headers: dict[str, str]) -> Request:
@@ -155,47 +156,15 @@ async def test_pinned_async_transport_returns_httpx_async_byte_stream() -> None:
             assert resp.json() == {"clients": []}
 
 
-async def test_migration_v2_upgrades_legacy_theme_check_without_losing_child_rows(
-    tmp_path: Path,
-) -> None:
-    """Upgrading an older v1 DB with CHECK (theme_preference IN ('light', 'dark')) preserves all data."""
-    import aiosqlite
-
-    from aegiswol_webui.db.migrations import MIGRATION_STATEMENTS
-
-    data_dir = tmp_path / "legacy_data"
-    data_dir.mkdir(parents=True)
-    db_path = data_dir / "aegiswol-webui.db"
-    async with aiosqlite.connect(str(db_path)) as conn:
-        await conn.execute(
-            "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL, description TEXT NOT NULL)"
-        )
-        for stmt in MIGRATION_STATEMENTS[1]:
-            legacy_stmt = stmt.replace(
-                "theme_preference TEXT NOT NULL DEFAULT 'system' CHECK (theme_preference IN ('system', 'light', 'dark'))",
-                "theme_preference TEXT NOT NULL DEFAULT 'light' CHECK (theme_preference IN ('light', 'dark'))",
-            )
-            await conn.execute(legacy_stmt)
-        await conn.execute("INSERT INTO schema_migrations VALUES (1, 1000, 'legacy v1')")
-        await conn.execute(
-            "INSERT INTO users (id, username, email, display_name, role, is_active, theme_preference, locale_preference, created_at_ms, updated_at_ms) "
-            "VALUES ('u1', 'legacy', NULL, 'Legacy User', 'admin', 1, 'light', 'zh-CN', 1000, 1000)"
-        )
-        await conn.execute(
-            "INSERT INTO aegis_servers (id, user_id, name, base_url, admin_token_enc, admin_token_key_id, admin_token_hint, default_ttl_seconds, tls_verify, is_default, created_at_ms, updated_at_ms) "
-            "VALUES ('s1', 'u1', 'Srv', 'https://127.0.0.1:8443', X'00', 'v1', '••••1234', 60, 1, 1, 1000, 1000)"
-        )
+async def test_old_webui_database_is_rejected_without_modifying_it(tmp_path: Path) -> None:
+    db = DatabaseManager(tmp_path)
+    async with aiosqlite.connect(db.db_path) as conn:
+        await conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)")
+        await conn.execute("INSERT INTO schema_migrations VALUES (2)")
         await conn.commit()
 
-    db = DatabaseManager(data_dir)
-    await db.connect()
-    try:
-        repo = Repository(db.conn)
-        await repo.update_user_theme("u1", "system")
-        user = await repo.get_user_by_id("u1")
-        assert user is not None and user.theme_preference == "system"
-        # Child rows referencing users(id) must still exist!
-        servers = await repo.list_user_servers("u1")
-        assert len(servers) == 1 and servers[0].id == "s1"
-    finally:
-        await db.close()
+    original = db.db_path.read_bytes()
+    for _ in range(2):
+        with pytest.raises(ConfigError, match="fresh WebUI data directory"):
+            await db.connect()
+    assert db.db_path.read_bytes() == original

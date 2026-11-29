@@ -40,7 +40,7 @@ aegiswol-webui = "aegiswol_webui.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-aegiswol_webui = ["static/**/*", "templates/**/*"]
+aegiswol_webui = ["db/schema.sql", "static/**/*", "templates/**/*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
