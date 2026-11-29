@@ -22,6 +22,15 @@ Compose loads **every** variable from `.env` into the container; see [`.env.exam
 
 Data (SQLite database and vault key) lives in the `aegiswol_webui_data` volume.
 
+For a custom favicon, put the icon file in that volume (`/var/lib/aegiswol-webui` in the container) and set `ui.favicon_url` to `@filename` in `config.yaml`:
+
+```yaml
+ui:
+  favicon_url: "@favicon.png"
+```
+
+Find the host-side path with `docker volume inspect aegiswol_webui_data --format '{{.Mountpoint}}'` and make the file readable by UID `10001`. Only a bare filename is accepted. An external `http(s)://` URL also works if you prefer hosting the icon elsewhere.
+
 ## Reverse proxy
 
 Use [`deploy/nginx-webui.conf`](../deploy/nginx-webui.conf) as the reference. Two settings matter:

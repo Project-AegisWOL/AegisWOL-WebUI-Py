@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import stat
 import tempfile
 from dataclasses import dataclass, field
@@ -24,6 +25,8 @@ VALID_EGRESS_MODES = frozenset({"homelab", "public", "allowlist"})
 VALID_LOCALES = frozenset({"zh-CN", "en-US"})
 VALID_PALETTES = PALETTE_IDS
 VALID_THEMES = frozenset({"system", "light", "dark"})
+# '@name' in ui.favicon_url means a file in server.data_dir.
+_FAVICON_FILE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,14 +93,18 @@ class FooterLink:
         return self.url.lower().startswith(("http://", "https://"))
 
 
-def validate_footer_url(raw_url: str) -> str:
-    """Validate a footer link URL, allowing only safe relative paths or http(s):// URLs."""
+def _validate_safe_url(raw_url: str, *, label: str, allow_empty: bool = False) -> str:
+    """Accept only root-relative paths or http(s):// URLs; optionally allow empty."""
     s = raw_url.strip()
-    if not s or len(s) > 512 or any(ord(c) < 32 for c in s):
-        raise ConfigError(f"Invalid footer link URL: {raw_url!r}")
+    if not s:
+        if allow_empty:
+            return ""
+        raise ConfigError(f"Invalid {label} URL: {raw_url!r}")
+    if len(s) > 512 or any(ord(c) < 32 for c in s):
+        raise ConfigError(f"Invalid {label} URL: {raw_url!r}")
     if s.startswith("/"):
         if s.startswith("//") or "\\" in s:
-            raise ConfigError(f"Invalid relative footer link URL: {raw_url!r}")
+            raise ConfigError(f"Invalid relative {label} URL: {raw_url!r}")
         return s
     parsed = urlparse(s)
     if (
@@ -106,8 +113,28 @@ def validate_footer_url(raw_url: str) -> str:
         or parsed.username
         or parsed.password
     ):
-        raise ConfigError(f"Footer link URL must be a relative path or http(s):// URL: {raw_url!r}")
+        raise ConfigError(f"{label} URL must be a relative path or http(s):// URL: {raw_url!r}")
     return s
+
+
+def validate_footer_url(raw_url: str) -> str:
+    """Validate a footer link URL, allowing only safe relative paths or http(s):// URLs."""
+    return _validate_safe_url(raw_url, label="footer link")
+
+
+def validate_favicon_url(raw_url: str) -> str:
+    """Validate ui.favicon_url.
+
+    An empty value emits no icon link; '@name' refers to a file in server.data_dir; otherwise only root-relative paths or
+    http(s):// URLs are accepted.
+    """
+    s = raw_url.strip()
+    if s.startswith("@"):
+        name = s[1:]
+        if not _FAVICON_FILE_RE.fullmatch(name) or Path(name).name != name:
+            raise ConfigError(f"Invalid favicon file name: {raw_url!r}")
+        return s
+    return _validate_safe_url(s, label="favicon", allow_empty=True)
 
 
 def parse_footer_links(raw: Any) -> tuple[FooterLink, ...]:
@@ -135,6 +162,7 @@ class UIConfig:
     brand_title: str = "AegisWOL"
     default_locale: str = "zh-CN"
     default_palette: str = DEFAULT_PALETTE
+    favicon_url: str = ""
     footer_text: str = ""
     footer_links: tuple[FooterLink, ...] = ()
 
@@ -471,6 +499,7 @@ def load_config(
     if palette not in VALID_PALETTES:
         raise ConfigError(f"ui.default_palette must be one of {sorted(VALID_PALETTES)}")
 
+    favicon_url = validate_favicon_url(str(ui_raw.get("favicon_url") or ""))
     footer_text = str(ui_raw.get("footer_text") or "").strip()[:240]
     footer_links = parse_footer_links(ui_raw.get("footer_links"))
 
@@ -478,6 +507,7 @@ def load_config(
         brand_title=str(ui_raw.get("brand_title", "AegisWOL")),
         default_locale=locale,
         default_palette=palette,
+        favicon_url=favicon_url,
         footer_text=footer_text,
         footer_links=footer_links,
     )

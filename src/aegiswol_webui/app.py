@@ -2,25 +2,27 @@
 
 from __future__ import annotations
 
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from aegiswol_webui.aegis_client.client import AegisServerClient
 from aegiswol_webui.auth.captcha import CaptchaConfig, build_csp_header
 from aegiswol_webui.auth.rate_limit import SlidingWindowLimiter
 from aegiswol_webui.auth.sessions import LOCALE_COOKIE_NAME
-from aegiswol_webui.config import VALID_LOCALES, AppConfig, load_config
+from aegiswol_webui.config import VALID_LOCALES, AppConfig, load_config, validate_favicon_url
 from aegiswol_webui.crypto.passwords import PasswordHasher
 from aegiswol_webui.crypto.vault import TokenVault
 from aegiswol_webui.db.connection import DatabaseManager
 from aegiswol_webui.db.repositories import Repository
 from aegiswol_webui.errors import (
+    ConfigError,
     CsrfError,
     ForbiddenError,
     RateLimitedError,
@@ -93,7 +95,9 @@ def create_app(
         resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
         cap_cfg: CaptchaConfig | None = None
-        if not request.url.path.startswith("/static/") and hasattr(request.app.state, "webui"):
+        if not request.url.path.startswith(("/static/", "/brand/icon/")) and hasattr(
+            request.app.state, "webui"
+        ):
             try:
                 cap_cfg = await get_captcha(request, get_webui_state(request))
             except Exception as exc:
@@ -140,6 +144,20 @@ def create_app(
                 status_code=204, headers={**toast_headers(exc.message), "X-AW-Error": "1"}
             )
         return redirect_with_msg("/", msg=exc.message)
+
+    @app.get("/brand/icon/{name}", include_in_schema=False)
+    async def brand_icon(name: str, request: Request) -> Response:
+        """Serve a custom favicon from data_dir."""
+        try:
+            validate_favicon_url(f"@{name}")
+        except ConfigError:
+            return Response(status_code=404)
+        state = get_webui_state(request)
+        icon_path = state.config.server.data_dir / name
+        if not icon_path.is_file():
+            return Response(status_code=404)
+        media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        return FileResponse(icon_path, media_type=media_type)
 
     @app.get("/healthz")
     async def healthz() -> JSONResponse:

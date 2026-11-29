@@ -49,8 +49,8 @@ from aegiswol_webui.db.repositories import (
 )
 from aegiswol_webui.errors import ConfigError, ForbiddenError, UnauthorizedError, ValidationError
 from aegiswol_webui.i18n import fmt_time, t
-from aegiswol_webui.state import WebUIState, get_webui_state
 from aegiswol_webui.palettes import DEFAULT_PALETTE, PALETTES, PALETTES_BY_ID
+from aegiswol_webui.state import WebUIState, get_webui_state
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -118,6 +118,13 @@ def build_current_url(request: Request, *, lang: str | None = None) -> str:
         params.append(("lang", lang))
     query = urlencode(params)
     return f"{request.url.path}?{query}" if query else request.url.path
+
+
+def resolve_favicon_href(raw_url: str) -> str:
+    """Map the '@name' config syntax to the runtime route that serves data_dir."""
+    if raw_url.startswith("@"):
+        return f"/brand/icon/{raw_url[1:]}"
+    return raw_url
 
 
 async def form_dict(request: Request) -> dict[str, str]:
@@ -395,6 +402,7 @@ async def base_ctx(
     return {
         "request": request,
         "brand_title": state.config.ui.brand_title,
+        "favicon_url": resolve_favicon_href(state.config.ui.favicon_url),
         "page_title": page_title,
         "user": user,
         "csrf_token": csrf,

@@ -72,5 +72,9 @@ ui:
   brand_title: "AegisWOL"
   default_locale: "zh-CN"       # zh-CN | en-US
   default_palette: "pink"       # pink | violet | indigo | teal | blue | amber
+  # Optional custom favicon. Recommended: "@name" reads name from server.data_dir at request time.
+  # Also accepts an http(s):// URL or a root-relative path.
+  # Empty emits no icon link.
+  favicon_url: ""
   footer_text: ""               # Optional compliance / copyright notice shown in page footer
   footer_links: []              # Optional list of {label: "...", url: "https://..."} (max 12)
