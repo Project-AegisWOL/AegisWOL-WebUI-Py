@@ -445,9 +445,9 @@ def test_deployment_config_matches_diagnostics() -> None:
     assert "AEGISWOL_WEBUI_PORT=${AEGISWOL_WEBUI_PORT:-8090}" in svc["environment"]
     assert "healthcheck" in svc
 
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "--host 0.0.0.0" in readme
-    assert "trusted_proxies" in readme
+    deploy_doc = (ROOT / "docs/deployment.md").read_text(encoding="utf-8")
+    assert "--host 0.0.0.0" in deploy_doc
+    assert "trusted_proxies" in deploy_doc
     assert "require_origin_header" in (ROOT / "config.example.yaml").read_text(encoding="utf-8")
 
 
