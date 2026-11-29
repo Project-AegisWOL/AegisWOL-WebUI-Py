@@ -71,6 +71,6 @@ egress:
 ui:
   brand_title: "AegisWOL"
   default_locale: "zh-CN"       # zh-CN | en-US
-  default_accent: "sakura"      # sakura | violet | indigo | teal | ocean | amber
+  default_palette: "pink"       # pink | violet | indigo | teal | blue | amber
   footer_text: ""               # Optional compliance / copyright notice shown in page footer
   footer_links: []              # Optional list of {label: "...", url: "https://..."} (max 12)
