@@ -70,6 +70,8 @@ docker compose up -d --build
 
 它在宿主机上发布 `127.0.0.1:8090:8090`。compose 文件在镜像 entrypoint 后追加 `serve --host 0.0.0.0`，使 uvicorn 监听容器的 `eth0`；裸机安装时 `config.yaml` 中默认的 `bind_host: 127.0.0.1` 仍然安全。若不使用 compose 直接运行镜像，请自行给 `serve` 命令加上 `--host 0.0.0.0`。容器内置针对 `/healthz` 的健康检查。
 
+8090 只是默认值。若宿主机上该端口已被占用，在项目目录的 `.env` 中设置如 `AEGISWOL_WEBUI_PORT=18090`，compose 会用它同时覆盖端口映射、`serve --port` 和健康检查；请同时把 `deploy/nginx-webui.conf` 中的 `proxy_pass` 目标改成新端口。
+
 恢复类命令（`create-admin`、`create-invite`、`disable-captcha`、`rotate-vault-key`）会打开同一个 SQLite 文件并获取其 `flock`。执行前请先停止正在运行的服务，或者在停止主容器后，用挂载了数据卷的一次性容器来运行它们。
 
 ### 反向代理

@@ -441,7 +441,8 @@ def test_deployment_config_matches_diagnostics() -> None:
 
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     svc = compose["services"]["aegiswol-webui"]
-    assert svc["command"] == ["--host", "0.0.0.0"]
+    assert svc["command"] == ["--host", "0.0.0.0", "--port", "${AEGISWOL_WEBUI_PORT:-8090}"]
+    assert "AEGISWOL_WEBUI_PORT=${AEGISWOL_WEBUI_PORT:-8090}" in svc["environment"]
     assert "healthcheck" in svc
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -451,6 +452,25 @@ def test_deployment_config_matches_diagnostics() -> None:
 
 
 # --- P2 correctness / dead-code follow-ups ----------------------------------
+
+
+def test_serve_port_override_and_conflict_diagnostic() -> None:
+    import socket
+
+    from aegiswol_webui.cli import _check_listen_address
+
+    args = build_parser().parse_args(["serve", "--port", "18090"])
+    assert args.host is None and args.port == 18090
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["serve", "--port", "70000"])
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
+        blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        blocker.bind(("127.0.0.1", 0))
+        blocker.listen(1)
+        port = blocker.getsockname()[1]
+        with pytest.raises(ConfigError, match="already in use"):
+            _check_listen_address("127.0.0.1", port)
 
 
 def test_diagnostics_tolerate_untrusted_upstream_values() -> None:

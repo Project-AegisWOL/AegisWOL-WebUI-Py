@@ -74,6 +74,8 @@ It publishes `127.0.0.1:8090:8090` on the host. The compose file appends `serve 
 `config.yaml` stays safe for bare-metal installs. When running the image without
 compose, pass `--host 0.0.0.0` to the `serve` command yourself. The container has a healthcheck against `/healthz`.
 
+8090 is only a default. If it is already taken on the host, put e.g. `AEGISWOL_WEBUI_PORT=18090` in a `.env` next to `docker-compose.yml`; compose then uses it for the published port, `serve --port` and the healthcheck. Update the `proxy_pass` target in `deploy/nginx-webui.conf` to match.
+
 Recovery commands (`create-admin`, `create-invite`, `disable-captcha`,
 `rotate-vault-key`) open the same SQLite file and take its `flock`. Stop the
 running service before executing them, or run them in a one-off container with

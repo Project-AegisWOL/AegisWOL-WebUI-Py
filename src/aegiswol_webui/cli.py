@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import socket
 import sys
 from collections.abc import Callable, Sequence
 
@@ -166,6 +167,24 @@ def _bounded_int(lo: int, hi: int) -> Callable[[str], int]:
     return parse
 
 
+def _check_listen_address(host: str, port: int) -> None:
+    """Fail early with an actionable message when the configured port is busy."""
+    try:
+        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        raise ConfigError(f"Cannot resolve bind_host: {host!r}") from None
+    for family, kind, protocol, _, address in addresses:
+        with socket.socket(family, kind, protocol) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(address)
+            except OSError:
+                raise ConfigError(
+                    f"Listen address {host}:{port} is already in use; "
+                    "change server.port in config.yaml (or pass serve --port), "
+                ) from None
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aegiswol-webui",
@@ -178,6 +197,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument(
         "--host",
         help="Override server.bind_host (containers need 0.0.0.0; default stays loopback)",
+    )
+    p_serve.add_argument(
+        "--port",
+        type=_bounded_int(1, 65535),
+        help="Override server.port when the default is occupied by another service",
     )
 
     p_chk = sub.add_parser("check-config", help="Validate configuration and file permissions")
@@ -284,11 +308,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "serve":
         from aegiswol_webui.app import create_app
 
+        host = getattr(args, "host", None) or cfg.server.bind_host
+        port = getattr(args, "port", None) or cfg.server.port
+        try:
+            _check_listen_address(host, port)
+        except ConfigError as exc:
+            print(f"Configuration error: {exc}", file=sys.stderr)
+            return 2
         app = create_app(cfg)
         uvicorn.run(
             app,
-            host=getattr(args, "host", None) or cfg.server.bind_host,
-            port=cfg.server.port,
+            host=host,
+            port=port,
             workers=1,
             log_level=cfg.server.log_level.lower(),
         )

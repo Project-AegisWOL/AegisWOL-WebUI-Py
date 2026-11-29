@@ -6,6 +6,8 @@ server:
   # compose file passes `serve --host 0.0.0.0` so published ports are reachable,
   # without weakening this host-side default.
   bind_host: "127.0.0.1"
+  # Compose overrides this with AEGISWOL_WEBUI_PORT from .env (default 8090).
+  # Keep public_base_url and the nginx proxy_pass target in sync when changing it.
   port: 8090
   public_base_url: "https://wol-ui.example.com"
   # Additional exact origins allowed for CSRF checks (multi-domain deployments).
