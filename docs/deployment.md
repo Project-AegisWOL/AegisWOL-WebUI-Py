@@ -2,19 +2,23 @@
 
 ## Docker Compose (recommended)
 
-The included [`docker-compose.yml`](../docker-compose.yml) is the recommended way to run WebUI. Create `config.yaml` before the first build.
+The included [`docker-compose.yml`](../docker-compose.yml) is the recommended way to run WebUI. Prepare the private config mount once, then start the stack.
 
 ```sh
-cp config.example.yaml config.yaml
-chmod 0600 config.yaml
+./scripts/compose-init.sh
+# edit config.yaml (at minimum server.public_base_url)
 docker compose up -d --build
 ```
 
-Edit `config.yaml` (at minimum `server.public_base_url`) before exposing the service. The compose service runs as a non-root user, so the bind-mounted file must also be owned by (or readable to) that user; `sudo chown` it if startup reports a permission error.
+`compose-init.sh` is idempotent. It copies [`config.example.yaml`](../config.example.yaml) to `config.yaml` with `0600` when the file is missing, then fixes ownership to UID `10001` from inside the image — both the config file and the `aegiswol_webui_data` volume. The one-off chown runs as root with `CAP_CHOWN` and `CAP_DAC_READ_SEARCH`, so it works with rootless/UID-remapped Docker and rootful CI runners alike. The running service stays non-root, read-only and capability-free, and mounts the config file read-only. When upgrading an older stack, stop it before running the script once so its data volume can be re-owned to `10001`.
+
+After the first run `config.yaml` is owned by UID `10001` on the host. Edit it as root (or take ownership temporarily), keep it `0600`/`0400`, and re-run `./scripts/compose-init.sh` afterwards to restore the container-side owner. Do not loosen the mode: the app refuses anything else.
 
 It publishes `127.0.0.1:8090:8090` on the host. The compose file appends `serve --host 0.0.0.0` to the image entrypoint so uvicorn listens on the container's `eth0`; the `bind_host: 127.0.0.1` default in `config.yaml` stays safe for bare-metal installs. When running the image without compose, pass `--host 0.0.0.0` to the `serve` command yourself. The container has a healthcheck against `/healthz`.
 
 8090 is only a default. If it is already taken on the host, put e.g. `AEGISWOL_WEBUI_PORT=18090` in a `.env` next to `docker-compose.yml`; compose then uses it for the published port, `serve --port` and the healthcheck. Update the `proxy_pass` target in [`deploy/nginx-webui.conf`](../deploy/nginx-webui.conf) to match. Do not bind it to the same port as the AegisWOL Server.
+
+Compose loads **every** variable from `.env` into the container; see [`.env.example`](../.env.example) for the supported names.
 
 Data (SQLite database and vault key) lives in the `aegiswol_webui_data` volume.
 

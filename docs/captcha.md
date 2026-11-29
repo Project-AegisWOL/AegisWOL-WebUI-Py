@@ -12,7 +12,7 @@ export AEGISWOL_WEBUI_CAPTCHA_SITE_KEY="0x..."
 export AEGISWOL_WEBUI_CAPTCHA_SECRET_KEY="..."
 ```
 
-With Docker Compose, add both variables to the service `environment:` list.
+With Docker Compose, put both variables in `.env` next to `docker-compose.yml`; Compose passes every `.env` variable into the container.
 
 3. Add to `config.yaml`:
 

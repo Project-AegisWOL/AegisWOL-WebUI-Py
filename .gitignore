@@ -8,6 +8,7 @@ config.yaml
 *.edit.lock
 aegiswol-webui/data/
 aegiswol-webui/aegiswol-webui.lock
+.env
 
 # Python artifacts
 __pycache__/

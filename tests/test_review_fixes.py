@@ -442,13 +442,32 @@ def test_deployment_config_matches_diagnostics() -> None:
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     svc = compose["services"]["aegiswol-webui"]
     assert svc["command"] == ["--host", "0.0.0.0", "--port", "${AEGISWOL_WEBUI_PORT:-8090}"]
+    assert svc["env_file"] == [{"path": ".env", "required": False}]
     assert "AEGISWOL_WEBUI_PORT=${AEGISWOL_WEBUI_PORT:-8090}" in svc["environment"]
+    assert (
+        "AEGISWOL_WEBUI_CONFIG_PATH=${AEGISWOL_WEBUI_CONFIG_PATH:-/etc/aegiswol-webui/config.yaml}"
+        in svc["environment"]
+    )
     assert "healthcheck" in svc
 
     deploy_doc = (ROOT / "docs/deployment.md").read_text(encoding="utf-8")
     assert "--host 0.0.0.0" in deploy_doc
     assert "trusted_proxies" in deploy_doc
     assert "require_origin_header" in (ROOT / "config.example.yaml").read_text(encoding="utf-8")
+
+
+def test_dotenv_example_lists_every_supported_variable() -> None:
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    for name in (
+        "AEGISWOL_WEBUI_PORT",
+        "AEGISWOL_WEBUI_CONFIG_PATH",
+        "AEGISWOL_WEBUI_VAULT_KEY",
+        "AEGISWOL_WEBUI_GITHUB_CLIENT_ID",
+        "AEGISWOL_WEBUI_GITHUB_CLIENT_SECRET",
+        "AEGISWOL_WEBUI_CAPTCHA_SITE_KEY",
+        "AEGISWOL_WEBUI_CAPTCHA_SECRET_KEY",
+    ):
+        assert f"# {name}=" in example
 
 
 # --- P2 correctness / dead-code follow-ups ----------------------------------

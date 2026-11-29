@@ -33,7 +33,7 @@ export AEGISWOL_WEBUI_GITHUB_CLIENT_ID="Iv1.xxxxxxxxxxxxxxxx"
 export AEGISWOL_WEBUI_GITHUB_CLIENT_SECRET="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 ```
 
-With Docker Compose, add both variables to the service `environment:` list in `docker-compose.yml` (e.g. via `.env`: `AEGISWOL_WEBUI_GITHUB_CLIENT_ID=${AEGISWOL_WEBUI_GITHUB_CLIENT_ID}`), then recreate the container.
+With Docker Compose, put both variables in `.env` next to `docker-compose.yml` (see [`.env.example`](../.env.example)), then recreate the container.
 
 ## 3. Registration modes
 

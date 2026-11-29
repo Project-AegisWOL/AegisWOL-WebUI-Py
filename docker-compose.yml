@@ -11,10 +11,24 @@ services:
     # ENTRYPOINT is `aegiswol-webui serve`; --host overrides bind_host in the
     # container only, so config.yaml can keep the safe 127.0.0.1 default.
     command: ["--host", "0.0.0.0", "--port", "${AEGISWOL_WEBUI_PORT:-8090}"]
+    env_file:
+      - path: .env
+        required: false
     environment:
-      - AEGISWOL_WEBUI_CONFIG_PATH=/etc/aegiswol-webui/config.yaml
+      - AEGISWOL_WEBUI_CONFIG_PATH=${AEGISWOL_WEBUI_CONFIG_PATH:-/etc/aegiswol-webui/config.yaml}
       - AEGISWOL_WEBUI_PORT=${AEGISWOL_WEBUI_PORT:-8090}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+
     volumes:
+      # Read-only to the app. scripts/compose-init.sh fixes the host file's
+      # ownership for UID 10001 through a separate writable mount.
       - ./config.yaml:/etc/aegiswol-webui/config.yaml:ro
       - aegiswol_webui_data:/var/lib/aegiswol-webui
     healthcheck:
