@@ -185,3 +185,47 @@ async def test_aegis_server_client_wake_redirect_block_and_error_translation() -
             mac="AA:BB:CC:DD:EE:FF",
             broadcast_ipv4="192.168.1.255",
         )
+
+
+@pytest.mark.parametrize("ready_status", [403, 404])
+async def test_connection_treats_proxy_hidden_readyz_as_skipped(ready_status: int) -> None:
+    """Reference proxy hides /readyz; 403/404 must not fail an otherwise healthy server."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/healthz":
+            return httpx.Response(200, json={"status": "ok"})
+        if request.url.path == "/readyz":
+            return httpx.Response(ready_status)
+        if request.url.path == "/api/v1/admin/clients":
+            return httpx.Response(200, json={"clients": []})
+        return httpx.Response(404)
+
+    egress_cfg = EgressConfig(mode="homelab", allow_private_networks=True)
+    client = AegisServerClient(egress_cfg, transport=httpx.MockTransport(handler))
+    res = await client.test_connection("https://192.168.1.10", "valid-admin-token-123")
+
+    assert res.ok is True
+    assert res.health_ok is True
+    assert res.ready_ok is False
+    assert res.auth_ok is True
+    assert res.error_code is None
+    assert "已跳过" in res.message
+
+
+async def test_connection_still_fails_on_unready_server() -> None:
+    """A genuine 503 from /readyz must remain a failure."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path in {"/healthz", "/api/v1/admin/clients"}:
+            return httpx.Response(200, json={"clients": []} if "clients" in request.url.path else {})
+        if request.url.path == "/readyz":
+            return httpx.Response(503)
+        return httpx.Response(404)
+
+    egress_cfg = EgressConfig(mode="homelab", allow_private_networks=True)
+    client = AegisServerClient(egress_cfg, transport=httpx.MockTransport(handler))
+    res = await client.test_connection("https://192.168.1.10", "valid-admin-token-123")
+
+    assert res.ok is False
+    assert res.error_code == "health_check_failed"
+    assert "readyz" in res.message

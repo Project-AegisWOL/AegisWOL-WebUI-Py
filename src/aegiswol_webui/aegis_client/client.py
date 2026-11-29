@@ -214,7 +214,12 @@ class AegisServerClient:
         tls_verify: bool = True,
         locale: str = "zh-CN",
     ) -> ConnectionTestResult:
-        """Probe /healthz, /readyz, and /api/v1/admin/clients on the target AegisWOL Server."""
+        """Probe /healthz, /readyz, and /api/v1/admin/clients on the target AegisWOL Server.
+
+        The reference reverse proxy deliberately does not expose /readyz publicly, so a
+        403/404 there is treated as "not exposed" rather than a readiness failure when
+        /healthz and the authenticated Admin API both succeed.
+        """
         zh = locale != "en-US"
         try:
             (
@@ -237,6 +242,7 @@ class AegisServerClient:
 
         health_ok = False
         ready_ok = False
+        ready_not_exposed = False
         async with self._make_client(
             tls_verify=tls_verify, pinned_host=target_host, pinned_ip=validated_ip
         ) as client:
@@ -245,6 +251,7 @@ class AegisServerClient:
                 health_ok = h_resp.status_code == 200
                 r_resp = await client.get(f"{norm_url}/readyz")
                 ready_ok = r_resp.status_code == 200
+                ready_not_exposed = r_resp.status_code in (403, 404)
                 c_resp = await client.get(
                     f"{norm_url}/api/v1/admin/clients",
                     headers=self._admin_headers(admin_token),
@@ -287,17 +294,28 @@ class AegisServerClient:
             online = sum(1 for c in clients_list if isinstance(c, dict) and c.get("online") is True)
             # Auth succeeded (admin API returned 200), but health/ready probes are
             # part of the result and must be reflected in `ok` and the message.
-            ok = health_ok and ready_ok
-            if ok:
+            # A 403/404 on /readyz means the reverse proxy hides the endpoint by
+            # design (see Server docs/deployment.md), not that the server is down.
+            ok = health_ok and (ready_ok or ready_not_exposed)
+            if ok and ready_ok:
                 msg = (
                     f"连接成功：服务就绪，已发现 {total} 台路由器（{online} 台在线）"
                     if zh
                     else f"Connected: server ready, {total} routers discovered ({online} online)"
                 )
+            elif ok:
+                msg = (
+                    f"连接成功：服务健康，已发现 {total} 台路由器（{online} 台在线）"
+                    if zh
+                    else f"Connected: server healthy, {total} routers discovered ({online} online)"
+                )
             else:
                 failed = [
                     name
-                    for name, good in (("healthz", health_ok), ("readyz", ready_ok))
+                    for name, good in (
+                        ("healthz", health_ok),
+                        ("readyz", ready_ok or ready_not_exposed),
+                    )
                     if not good
                 ]
                 msg = (
