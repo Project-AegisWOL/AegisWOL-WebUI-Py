@@ -16,13 +16,13 @@ import yaml
 from aegiswol_webui.auth.captcha import CaptchaConfig, resolve_captcha_config
 from aegiswol_webui.crypto.vault import DEFAULT_KEY_ID, load_keyring_from_file, parse_master_key
 from aegiswol_webui.errors import ConfigError
-from aegiswol_webui.theme import DEFAULT_PALETTE, PALETTE_IDS
+from aegiswol_webui.palettes import DEFAULT_PALETTE, PALETTE_IDS
 
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 VALID_REG_MODES = frozenset({"closed", "invite_only", "open"})
 VALID_EGRESS_MODES = frozenset({"homelab", "public", "allowlist"})
 VALID_LOCALES = frozenset({"zh-CN", "en-US"})
-VALID_ACCENTS = PALETTE_IDS
+VALID_PALETTES = PALETTE_IDS
 VALID_THEMES = frozenset({"system", "light", "dark"})
 
 
@@ -134,7 +134,7 @@ def parse_footer_links(raw: Any) -> tuple[FooterLink, ...]:
 class UIConfig:
     brand_title: str = "AegisWOL"
     default_locale: str = "zh-CN"
-    default_accent: str = DEFAULT_PALETTE
+    default_palette: str = DEFAULT_PALETTE
     footer_text: str = ""
     footer_links: tuple[FooterLink, ...] = ()
 
@@ -467,9 +467,9 @@ def load_config(
     locale = str(ui_raw.get("default_locale", "zh-CN"))
     if locale not in VALID_LOCALES:
         raise ConfigError(f"ui.default_locale must be one of {sorted(VALID_LOCALES)}")
-    accent = str(ui_raw.get("default_accent", DEFAULT_PALETTE))
-    if accent not in VALID_ACCENTS:
-        raise ConfigError(f"ui.default_accent must be one of {sorted(VALID_ACCENTS)}")
+    palette = str(ui_raw.get("default_palette", DEFAULT_PALETTE))
+    if palette not in VALID_PALETTES:
+        raise ConfigError(f"ui.default_palette must be one of {sorted(VALID_PALETTES)}")
 
     footer_text = str(ui_raw.get("footer_text") or "").strip()[:240]
     footer_links = parse_footer_links(ui_raw.get("footer_links"))
@@ -477,7 +477,7 @@ def load_config(
     ui_cfg = UIConfig(
         brand_title=str(ui_raw.get("brand_title", "AegisWOL")),
         default_locale=locale,
-        default_accent=accent,
+        default_palette=palette,
         footer_text=footer_text,
         footer_links=footer_links,
     )

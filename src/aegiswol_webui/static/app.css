@@ -3,7 +3,7 @@
  * Preserves authentic MD1 geometry (2px radius, elevation, ripple) with curated palettes.
  */
 
-/* 1. Instance palettes & semantic defaults (swatch values mirrored in theme.py) */
+/* 1. Instance palettes & semantic defaults (mirrored in palettes.py; pink is the :root default) */
 :root {
   --aw-bar: #ff6fa5;
   --aw-primary: #ff5c97;
@@ -68,7 +68,7 @@ body.aw-palette-teal {
   --aw-canvas: #f4fbfb;
 }
 
-body.aw-palette-ocean {
+body.aw-palette-blue {
   --aw-bar: #29a8ec;
   --aw-primary: #039be5;
   --aw-primary-dark: #0277bd;

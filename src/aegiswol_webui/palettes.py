@@ -1,7 +1,8 @@
 """Single source of truth for the instance-wide UI palettes.
 
-The IDs are persisted in ``instance_settings.ui_palette``; the swatch colour is
-only used by the admin picker and must match ``--aw-bar`` in ``static/app.css``.
+IDs are lowercase English colour names, persisted in ``instance_settings.ui_palette``.
+``swatch`` must match ``--aw-bar`` in ``static/app.css``; ``mdui_primary`` and
+``mdui_accent`` are MDUI v1 colour tokens, not palette IDs.
 """
 
 from __future__ import annotations
@@ -18,11 +19,11 @@ class Palette:
 
 
 PALETTES: tuple[Palette, ...] = (
-    Palette("sakura", "#ff6fa5", "pink", "pink"),
+    Palette("pink", "#ff6fa5", "pink", "pink"),
     Palette("violet", "#7b1fa2", "purple", "purple"),
     Palette("indigo", "#3949ab", "indigo", "indigo"),
     Palette("teal", "#00898b", "teal", "teal"),
-    Palette("ocean", "#29a8ec", "light-blue", "light-blue"),
+    Palette("blue", "#29a8ec", "light-blue", "light-blue"),
     Palette("amber", "#b45309", "orange", "amber"),
 )
 

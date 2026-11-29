@@ -330,7 +330,7 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
             assert admin_user.theme_preference == "system"
             r_home_html = (await client.get("/")).text
             assert 'data-theme="system"' in r_home_html
-            assert 'data-palette="sakura"' in r_home_html
+            assert 'data-palette="pink"' in r_home_html
             assert 'id="main-content"' in r_home_html and "hx-history-elt" in r_home_html
             assert 'action="/settings/quick-theme"' in r_home_html
             assert 'href="/?lang=en-US"' in r_home_html
@@ -338,13 +338,13 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
 
             # Switch instance palette via a normal form POST and verify an invalid id is rejected
             r_pal = await client.post(
-                "/admin/theme-palette",
+                "/admin/palette",
                 data={"csrf_token": csrf, "ui_palette": "violet"},
             )
             assert r_pal.status_code == 303
             assert 'data-palette="violet"' in (await client.get("/")).text
             r_bad_pal = await client.post(
-                "/admin/theme-palette",
+                "/admin/palette",
                 data={"ui_palette": "deep-orange"},
                 headers={"HX-Request": "true", "X-CSRF-Token": csrf},
             )
@@ -842,7 +842,7 @@ async def test_device_edit_updates_in_place_without_legacy_paths(tmp_path: Path)
 def test_ui_palettes_and_dialog_textfield_invariants() -> None:
     """Verify palette swatches/labels stay in sync and MDUI/Alpine textfield bugs stay fixed."""
     from aegiswol_webui.i18n import TRANSLATIONS
-    from aegiswol_webui.theme import PALETTES
+    from aegiswol_webui.palettes import PALETTES
     from aegiswol_webui.web_helpers import STATIC_DIR, TEMPLATES_DIR
 
     css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
@@ -850,27 +850,19 @@ def test_ui_palettes_and_dialog_textfield_invariants() -> None:
     base_html = (TEMPLATES_DIR / "base.html").read_text(encoding="utf-8")
     devices_html = (TEMPLATES_DIR / "devices.html").read_text(encoding="utf-8")
 
-    # Palette names and swatch parity between theme.py, app.css, and i18n.py
+    # Palette names and swatch parity between palettes.py, app.css, and i18n.py
     expected_zh = {
-        "sakura": "少女粉",
+        "pink": "少女粉",
         "violet": "罗兰紫",
         "indigo": "科技蓝",
         "teal": "水鸭青",
-        "ocean": "天空蓝",
+        "blue": "天空蓝",
         "amber": "琥珀橙",
-    }
-    expected_en = {
-        "sakura": "Pink",
-        "violet": "Violet",
-        "indigo": "Indigo",
-        "teal": "Teal",
-        "ocean": "Blue",
-        "amber": "Amber",
     }
     for pal in PALETTES:
         assert f"--aw-bar: {pal.swatch};" in css
         assert TRANSLATIONS["zh-CN"][f"admin.palette.{pal.id}"] == expected_zh[pal.id]
-        assert TRANSLATIONS["en-US"][f"admin.palette.{pal.id}"] == expected_en[pal.id]
+        assert TRANSLATIONS["en-US"][f"admin.palette.{pal.id}"] == pal.id.capitalize()
     assert TRANSLATIONS["en-US"]["admin.captcha_card"] == "CAPTCHA Settings"
 
     # Unified time formatting handles epoch ms and ISO-8601 strings (including microseconds)

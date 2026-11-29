@@ -1,4 +1,4 @@
-"""Administrator panel routes: theme palette, registration policy, invites, users, and CAPTCHA."""
+"""Administrator panel routes: palette, registration policy, invites, users, and CAPTCHA."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from aegiswol_webui.auth.captcha import (
     reset_captcha_config_in_db,
     save_captcha_config_to_db,
 )
-from aegiswol_webui.config import VALID_ACCENTS, VALID_REG_MODES, validate_footer_url
+from aegiswol_webui.config import VALID_PALETTES, VALID_REG_MODES, validate_footer_url
 from aegiswol_webui.errors import ConfigError, ValidationError
 from aegiswol_webui.i18n import t
 from aegiswol_webui.state import get_webui_state
@@ -129,12 +129,12 @@ async def admin_captcha_reset(request: Request) -> Response:
     )
 
 
-@router.post("/admin/theme-palette")
+@router.post("/admin/palette")
 async def admin_palette(request: Request) -> Response:
     state = get_webui_state(request)
     _, user, form = await require_admin_csrf(request, state)
     pal = (form.get("ui_palette") or "").strip()
-    if pal not in VALID_ACCENTS:
+    if pal not in VALID_PALETTES:
         raise ValidationError("Invalid palette")
     await state.repo.set_setting("ui_palette", pal)
     return redirect_with_msg(

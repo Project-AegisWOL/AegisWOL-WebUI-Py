@@ -5,9 +5,9 @@
 
 <div class="aw-card-grid-3">
   <div class="mdui-card">
-    <div class="mdui-card-primary"><div class="mdui-card-primary-title">{{ t('admin.theme_card') }}</div></div>
+    <div class="mdui-card-primary"><div class="mdui-card-primary-title">{{ t('admin.palette_card') }}</div></div>
     <div class="mdui-card-content">
-      <form method="post" action="/admin/theme-palette" hx-boost="true" hx-target="#app-shell" hx-select="#app-shell" hx-swap="outerHTML">
+      <form method="post" action="/admin/palette" hx-boost="true" hx-target="#app-shell" hx-select="#app-shell" hx-swap="outerHTML">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="aw-palette-grid mdui-m-b-2">
           {% for pid, color in palette_swatches %}

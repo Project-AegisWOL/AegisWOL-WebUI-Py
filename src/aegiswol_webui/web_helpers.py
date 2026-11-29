@@ -50,7 +50,7 @@ from aegiswol_webui.db.repositories import (
 from aegiswol_webui.errors import ConfigError, ForbiddenError, UnauthorizedError, ValidationError
 from aegiswol_webui.i18n import fmt_time, t
 from aegiswol_webui.state import WebUIState, get_webui_state
-from aegiswol_webui.theme import DEFAULT_PALETTE, PALETTES, PALETTES_BY_ID
+from aegiswol_webui.palettes import DEFAULT_PALETTE, PALETTES, PALETTES_BY_ID
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -355,7 +355,7 @@ async def base_ctx(
     flash_msg: str | None = None,
 ) -> dict[str, Any]:
     locale = resolve_locale(request, state.config, user)
-    palette = await state.repo.get_setting("ui_palette", state.config.ui.default_accent)
+    palette = await state.repo.get_setting("ui_palette", state.config.ui.default_palette)
     active_palette = PALETTES_BY_ID.get(palette, PALETTES_BY_ID[DEFAULT_PALETTE])
     theme_mode = (
         user.theme_preference if user and user.theme_preference in VALID_THEMES else "system"
