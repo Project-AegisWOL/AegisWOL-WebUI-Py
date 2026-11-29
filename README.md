@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**AegisWOL WebUI.Py** (`aegiswol_webui`) is a standalone Python web console for controlling AegisWOL Server. It features a **Classic Material Design** interface, an independent multi-user account system (local Argon2id passwords + GitHub OAuth2 with PKCE), an AEAD-encrypted Admin Token Vault, bookmarked Wake-on-LAN devices, batch group wake, and automated 4-case `EXPIRED` task diagnostics.
+**AegisWOL WebUI.Py** is a standalone Python web console for controlling AegisWOL Server. It features a **Classic Material Design** interface, an independent multi-user account system (local Argon2id passwords + GitHub OAuth2 with PKCE), an AEAD-encrypted Admin Token Vault, bookmarked Wake-on-LAN devices, batch group wake, and automated failed task diagnostics.
 
 ## Quickstart
 

@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-**AegisWOL WebUI.Py**（`aegiswol_webui`）是一个独立的 Python Web 控制台，用于控制 AegisWOL Server。它具备 **经典 Material Design** 界面、独立的多用户账户体系（本地 Argon2id 密码 + 带 PKCE 的 GitHub OAuth2）、AEAD 加密的管理员令牌保险库（Admin Token Vault）、Wake-on-LAN 设备收藏、批量分组唤醒，以及自动化的 4 种情形 `EXPIRED` 任务诊断。
+**AegisWOL WebUI.Py**是一个独立的 Python Web 控制台，用于控制 AegisWOL Server。它具备**经典 Material Design** 界面、独立的多用户账户体系（本地 Argon2id 密码 + 带 PKCE 的 GitHub OAuth2）、AEAD 加密的管理员令牌保险库（Admin Token Vault）、Wake-on-LAN 设备收藏、批量分组唤醒，以及自动化的任务失败诊断。
 
 ## 快速开始
 
