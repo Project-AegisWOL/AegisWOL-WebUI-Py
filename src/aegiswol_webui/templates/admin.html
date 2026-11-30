@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="mdui-typo-headline mdui-m-b-2">{{ t('admin.title') }}</h1>
-<div class="mdui-card mdui-p-a-2 mdui-m-b-2 mdui-typo-body-1">{{ t('admin.isolation_note') }}</div>
 
 <div class="aw-card-grid-3">
   <div class="mdui-card">
@@ -45,7 +44,7 @@
   <div class="mdui-card">
     <div class="mdui-card-primary"><div class="mdui-card-primary-title">{{ t('admin.invite_card') }}</div></div>
     <div class="mdui-card-content">
-      <form method="post" action="/admin/invites/create" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML">
+      <form method="post" action="/admin/invites/create" hx-post="/admin/invites/create" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button[type='submit']">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="mdui-row">
           <div class="mdui-col-xs-6">

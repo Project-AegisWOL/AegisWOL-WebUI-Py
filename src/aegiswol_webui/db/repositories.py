@@ -16,6 +16,8 @@ import aiosqlite
 
 from aegiswol_webui.db.connection import now_utc_ms
 
+_MAX_USER_AGENT_LENGTH = 8192
+
 
 def hash_token_sha256(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
@@ -529,6 +531,9 @@ class Repository:
         ttl_hours: int,
     ) -> SessionRecord:
         sid, now = str(uuid.uuid4()), now_utc_ms()
+        # Keep storage bounded for unusually large, client-controlled header values.
+        if len(user_agent) > _MAX_USER_AGENT_LENGTH:
+            user_agent = user_agent[: _MAX_USER_AGENT_LENGTH - 1] + "…"
         await self._exec(
             "INSERT INTO sessions (id, user_id, token_hash, csrf_secret, ip_address, user_agent, created_at_ms, last_seen_at_ms, expires_at_ms) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -538,7 +543,7 @@ class Repository:
                 hash_token_sha256(raw_token),
                 csrf_secret,
                 ip_address,
-                user_agent[:256],
+                user_agent,
                 now,
                 now,
                 now + ttl_hours * 3600_000,

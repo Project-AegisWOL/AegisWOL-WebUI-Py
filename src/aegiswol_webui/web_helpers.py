@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import Request
+from fastapi import Request, Response
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
@@ -429,3 +429,34 @@ async def base_ctx(
         "footer_text": footer_text,
         "footer_links": footer_links,
     }
+
+
+def issued_value_response(
+    request: Request,
+    ctx: dict[str, Any],
+    *,
+    value: str,
+    hint: str,
+    copy_label: str,
+    rows: int,
+    back_url: str,
+    back_label: str,
+) -> Response:
+    target_locale = "en-US" if ctx["locale"] == "zh-CN" else "zh-CN"
+    ctx.update(
+        copy_value=value,
+        copy_hint=hint,
+        copy_label=copy_label,
+        copy_rows=rows,
+        back_url=back_url,
+        back_label=back_label,
+        current_url=back_url,
+        lang_switch_url=f"{back_url}?lang={target_locale}",
+    )
+    return TEMPLATES.TemplateResponse(
+        request,
+        "issued_value.html",
+        ctx,
+        status_code=201,
+        headers={"Cache-Control": "no-store"},
+    )

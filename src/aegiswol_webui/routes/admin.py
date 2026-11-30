@@ -23,6 +23,7 @@ from aegiswol_webui.web_helpers import (
     base_ctx,
     invalidate_cached_captcha,
     is_htmx,
+    issued_value_response,
     load_effective_footer,
     redirect_with_msg,
     require_admin_auth,
@@ -205,7 +206,7 @@ async def admin_reg_mode(request: Request) -> Response:
 @router.post("/admin/invites/create")
 async def admin_invite_create(request: Request) -> Response:
     state = get_webui_state(request)
-    _, user, form = await require_admin_csrf(request, state)
+    sess, user, form = await require_admin_csrf(request, state)
     locale = resolve_locale(request, state.config, user)
     try:
         max_uses = max(1, min(100, int((form.get("max_uses") or "1").strip())))
@@ -213,18 +214,30 @@ async def admin_invite_create(request: Request) -> Response:
     except ValueError as exc:
         raise ValidationError(t(locale, "msg.invalid_number")) from exc
 
+    ctx = await base_ctx(
+        request,
+        state,
+        page_title=t(locale, "admin.invite_created"),
+        user=user,
+        session=sess,
+        active_nav="admin",
+    )
     raw_code, _ = await state.repo.create_invite_code(
         created_by_user_id=user.id,
         max_uses=max_uses,
         ttl_hours=ttl_hours,
         note=(form.get("note") or "").strip()[:80],
     )
-    # Do NOT silently flip registration_mode here.  Creating an invite is a data
-    # operation; changing the public registration policy is a separate, explicit
-    # decision (POST /admin/registration-mode).  The old auto-switch widened the
-    # sign-up attack surface whenever an admin merely generated a code.  The admin
-    # panel shows the current mode next to the invite form so this is discoverable.
-    return redirect_with_msg("/admin", msg=t(locale, "msg.invite_created", code=raw_code))
+    return issued_value_response(
+        request,
+        ctx,
+        value=raw_code,
+        hint=t(locale, "admin.invite_result_hint"),
+        copy_label=t(locale, "admin.copy_invite"),
+        rows=2,
+        back_url="/admin",
+        back_label=t(locale, "admin.back"),
+    )
 
 
 @router.post("/admin/invites/{invite_id}/revoke")

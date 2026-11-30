@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "partials/copy_actions.html" import copy_actions with context %}
+{% block content %}
+<section class="mdui-card aw-issued-value" data-aw-copy hx-history="false" aria-labelledby="issued-value-title">
+  <h1 class="mdui-typo-headline mdui-m-t-0" id="issued-value-title" tabindex="-1" autofocus>{{ page_title }}</h1>
+  <p id="issued-value-hint">{{ copy_hint }}</p>
+  <textarea class="aw-issued-value-field mono" rows="{{ copy_rows }}" readonly spellcheck="false" dir="ltr" data-aw-copy-source aria-labelledby="issued-value-title" aria-describedby="issued-value-hint">{{ copy_value }}</textarea>
+  {{ copy_actions(copy_label, back_url, back_label) }}
+</section>
+{% endblock %}

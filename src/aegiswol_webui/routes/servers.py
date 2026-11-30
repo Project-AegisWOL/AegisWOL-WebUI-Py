@@ -27,6 +27,7 @@ from aegiswol_webui.web_helpers import (
     base_ctx,
     decrypt_token,
     is_htmx,
+    issued_value_response,
     redirect_with_msg,
     require_admin_csrf,
     require_auth,
@@ -276,7 +277,7 @@ async def router_create(server_id: str, request: Request) -> Response:
         ctx = await base_ctx(
             request,
             state,
-            page_title=t(locale, "routers.credentials"),
+            page_title=f"{t(locale, 'routers.credentials')} · {srv.name}",
             user=user,
             session=sess,
             active_nav="routers",
@@ -291,19 +292,15 @@ async def router_create(server_id: str, request: Request) -> Response:
         )
     except (UpstreamAegisError, EgressBlockedError, ValidationError, VaultError) as exc:
         return router_mutation_error(request, locale, exc)
-    ctx.update(
-        srv=srv,
-        client_id=cid,
-        psk=psk,
-        current_url="/routers",
-        lang_switch_url=f"/routers?lang={'en-US' if locale == 'zh-CN' else 'zh-CN'}",
-    )
-    return TEMPLATES.TemplateResponse(
+    return issued_value_response(
         request,
-        "router_credentials.html",
         ctx,
-        status_code=201,
-        headers={"Cache-Control": "no-store"},
+        value=f"server_url = {srv.base_url}\nclient_id = {cid}\npsk = {psk}",
+        hint=t(locale, "routers.credentials_hint"),
+        copy_label=t(locale, "routers.copy_configuration"),
+        rows=6,
+        back_url="/routers",
+        back_label=t(locale, "routers.back"),
     )
 
 

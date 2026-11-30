@@ -6,6 +6,7 @@ import json
 import os
 import re
 import uuid
+from html import escape
 from pathlib import Path
 
 import httpx
@@ -173,8 +174,10 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
             assert r_home.headers["location"] == "/setup"
 
             # 3. Complete /setup
+            user_agent = f"Mozilla/5.0 {'x' * 300} <client> Tail/1.0"
             r_setup = await client.post(
                 "/setup",
+                headers={"User-Agent": user_agent},
                 data={
                     "username": "homelab_admin",
                     "display_name": "Homelab Admin",
@@ -190,6 +193,7 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
             sess_pair = await state.repo.get_active_session_by_token(raw_cookie)
             assert sess_pair is not None
             sess, admin_user = sess_pair
+            assert sess.user_agent == user_agent
             csrf = derive_csrf_token(sess.csrf_secret, sess.id)
 
             # 4. Missing CSRF token on mutating POST must return 403
@@ -396,6 +400,11 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
             assert f"<td>{acknowledged_badge}</td>" in r_tasks.text
             r_settings = await client.get("/settings")
             assert r_settings.status_code == 200
+            assert '<details class="aw-session-agent" data-aw-copy>' in r_settings.text
+            assert (
+                f'<div class="aw-session-agent-value mono" data-aw-copy-source>{escape(user_agent)}</div>'
+                in r_settings.text
+            )
             # Prefilled MDUI floating labels must be lifted server-side, not only by JS.
             assert re.search(
                 r'class="[^"]*mdui-textfield-not-empty[^"]*"[^>]*>\s*'
@@ -515,6 +524,7 @@ async def test_router_management_permissions_and_credentials(tmp_path: Path) -> 
         assert created.status_code == 201
         assert created.headers["cache-control"] == "no-store"
         assert 'hx-history="false"' in created.text
+        assert "data-aw-copy-source" in created.text and "Copy configuration" in created.text
         assert f"server_url = {base_url}\nclient_id = gateway\npsk = {psk}" in created.text
         assert token not in created.text
         duplicate = await client.post(f"/routers/{sid}/create", data=form, headers=headers)
@@ -831,6 +841,26 @@ async def test_bugfix_regressions_xss_filters_polling_import_and_sessions(tmp_pa
             )
             assert r_bad_inv.status_code == 204
             assert r_bad_inv.headers.get("X-AW-Error") == "1"
+
+            # Issuance renders a copyable result for both HTMX and standard form posts.
+            for headers in ({"HX-Request": "true"}, {}):
+                issued = await client.post(
+                    "/admin/invites/create",
+                    data={"csrf_token": csrf, "max_uses": "2", "ttl_hours": "48"},
+                    headers=headers,
+                )
+                assert issued.status_code == 201
+                assert issued.headers["cache-control"] == "no-store"
+                assert "location" not in issued.headers and "hx-trigger" not in issued.headers
+                assert 'hx-history="false"' in issued.text
+                assert "data-aw-copy-button" in issued.text
+                match = re.search(r"<textarea[^>]+data-aw-copy-source[^>]*>(aw-inv-[0-9a-f]{16})</textarea>", issued.text)
+                assert match is not None
+                code = match[1]
+                assert issued.text.count(code) == 1
+                assert await st.repo.peek_invite_code_valid(code)
+                assert code not in (await client.get("/admin")).text
+            assert await st.repo.get_setting("registration_mode", "") == "closed"
 
             # 8. Revoking current session via HTMX returns HX-Redirect: /login and clears cookie
             r_rev_self = await client.post(

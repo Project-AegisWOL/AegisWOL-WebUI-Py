@@ -33,6 +33,42 @@
     }
   }
 
+  async function copyValue(button) {
+    var block = button.closest("[data-aw-copy]");
+    var source = block.querySelector("[data-aw-copy-source]");
+    var status = block.querySelector("[data-aw-copy-status]");
+    var isField = source instanceof HTMLTextAreaElement;
+    status.textContent = "";
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(isField ? source.value : source.textContent);
+        status.textContent = status.dataset.awCopySuccess;
+        return;
+      }
+    } catch (_) {
+      // The clipboard API can be denied even on secure origins.
+    }
+
+    if (!button.isConnected || !source.getClientRects().length) return;
+    if (isField) {
+      source.focus({ preventScroll: true });
+      source.select();
+    } else {
+      var selection = window.getSelection();
+      if (selection) selection.selectAllChildren(source);
+    }
+
+    // Plain HTTP and older browsers may still support copying a selection.
+    var copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (_) {}
+    if (copied) button.focus({ preventScroll: true });
+    status.textContent = copied ? status.dataset.awCopySuccess : status.dataset.awCopyManual;
+  }
+
+  document.documentElement.classList.add("aw-copy-enabled");
+
   /*
    * Block MDUI's synthetic CustomEvent("input", { detail: { domLoadedEvent | reInit } }).
    * Alpine v3 x-model reads CustomEvent.detail as the input value, which would overwrite
@@ -313,6 +349,11 @@
   }
 
   document.addEventListener("click", function (evt) {
+    var copyBtn = evt.target && evt.target.closest ? evt.target.closest("[data-aw-copy-button]") : null;
+    if (copyBtn) {
+      copyValue(copyBtn);
+      return;
+    }
     var openBtn = evt.target && evt.target.closest ? evt.target.closest("[data-aw-dialog]") : null;
     if (openBtn) {
       evt.preventDefault();

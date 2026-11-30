@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/copy_actions.html" import copy_actions with context %}
 {% block content %}
 <h1 class="mdui-typo-headline mdui-m-b-2">{{ t('settings.title') }}</h1>
 <div class="aw-card-grid-3">
@@ -105,22 +106,39 @@
   </form>
 </div>
 <div class="mdui-table-fluid">
-  <table class="mdui-table">
-    <thead>
-      <tr>
-        <th>{{ t('settings.col.ip') }}</th>
-        <th>{{ t('settings.col.ua') }}</th>
-        <th>{{ t('settings.col.last_active') }}</th>
-        <th>{{ t('settings.col.action') }}</th>
+  <table class="mdui-table aw-session-table" role="table" aria-label="{{ t('settings.sessions_title') }}">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th scope="col" role="columnheader">{{ t('settings.col.ip') }}</th>
+        <th scope="col" role="columnheader">User Agent</th>
+        <th scope="col" role="columnheader">{{ t('settings.col.last_active') }}</th>
+        <th scope="col" role="columnheader">{{ t('settings.col.action') }}</th>
       </tr>
     </thead>
-    <tbody>
+    <tbody role="rowgroup">
       {% for s in sessions %}
-      <tr id="sess-{{ s.id }}">
-        <td class="mono">{{ s.ip_address }} {% if s.id == current_session_id %}<span class="aw-badge aw-badge-ok">{{ t('settings.current_session') }}</span>{% endif %}</td>
-        <td>{{ s.user_agent[:60] }}</td>
-        <td class="mono">{{ fmt_time(s.last_seen_at_ms) }}</td>
-        <td>
+      <tr id="sess-{{ s.id }}" role="row">
+        <td class="aw-session-ip mono" role="cell">{{ s.ip_address }} {% if s.id == current_session_id %}<span class="aw-badge aw-badge-ok">{{ t('settings.current_session') }}</span>{% endif %}</td>
+        <td class="aw-session-agent-cell" role="cell">
+          {% if s.user_agent %}
+          <details class="aw-session-agent" data-aw-copy>
+            <summary>
+              <span class="aw-session-agent-show">{{ t('settings.view_ua') }}</span>
+              <span class="aw-session-agent-hide">{{ t('settings.hide_ua') }}</span>
+              <span class="aw-session-agent-preview mdui-text-color-theme-secondary" aria-hidden="true">{{ s.user_agent | truncate(81, true, '…', 0) }}</span>
+            </summary>
+            <div class="aw-session-agent-value mono" data-aw-copy-source>{{ s.user_agent }}</div>
+            {{ copy_actions(t('settings.copy_ua')) }}
+          </details>
+          {% else %}
+          <span class="mdui-text-color-theme-secondary">{{ t('settings.missing_ua') }}</span>
+          {% endif %}
+        </td>
+        <td role="cell">
+          <span class="aw-session-time-label mdui-text-color-theme-secondary" aria-hidden="true">{{ t('settings.col.last_active') }}</span>
+          <span class="aw-session-time mono">{{ fmt_time(s.last_seen_at_ms) }}</span>
+        </td>
+        <td role="cell">
           <button type="button" class="mdui-btn mdui-ripple mdui-text-color-red" hx-post="/settings/sessions/{{ s.id }}/revoke" hx-target="#sess-{{ s.id }}" hx-swap="outerHTML">
             {{ t('settings.revoke_btn') }}
           </button>

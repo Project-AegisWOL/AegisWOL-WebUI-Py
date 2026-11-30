@@ -321,6 +321,36 @@ body:not(.mdui-theme-layout-dark) {
   font-size: 13px;
 }
 
+.aw-issued-value {
+  max-width: 720px;
+  margin-inline: auto;
+  padding: clamp(16px, 4vw, 24px);
+  overflow-wrap: anywhere;
+}
+.aw-issued-value h1 {
+  margin-bottom: 8px;
+}
+.aw-issued-value-field {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--aw-select-border);
+  border-radius: 2px;
+  color: var(--aw-select-fg);
+  background-color: var(--aw-select-opt-bg);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+html:not(.aw-copy-enabled) [data-aw-copy-button] {
+  display: none;
+}
+.aw-copy-status:not(:empty) {
+  margin-top: 8px;
+}
+
 .aw-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -444,6 +474,81 @@ a.mdui-chip.htmx-request {
 .aw-badge-warn { background: rgba(255, 152, 0, 0.18); color: var(--aw-badge-warn); }
 .aw-badge-err { background: rgba(244, 67, 54, 0.16); color: var(--aw-badge-err); }
 .aw-badge-info { background: rgba(33, 150, 243, 0.16); color: var(--aw-badge-info); }
+
+.aw-session-agent summary {
+  cursor: pointer;
+}
+.aw-session-agent-preview {
+  display: block;
+  /* Keep the preview from setting the table column's minimum width. */
+  contain: inline-size;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aw-session-agent[open] .aw-session-agent-preview,
+.aw-session-agent[open] .aw-session-agent-show,
+.aw-session-agent:not([open]) .aw-session-agent-hide,
+.aw-session-time-label {
+  display: none;
+}
+.aw-session-agent-value {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.aw-session-ip {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) {
+  .mdui-table.aw-session-table :is(td, th) {
+    padding: 12px 16px;
+    vertical-align: top;
+  }
+  .aw-session-ip {
+    min-width: 144px;
+  }
+  .aw-session-agent-cell {
+    width: 50%;
+  }
+  .aw-session-time {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 767px) {
+  .aw-session-table,
+  .aw-session-table tbody {
+    display: block;
+  }
+  .aw-session-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .aw-session-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--aw-divider);
+  }
+  .mdui-table.aw-session-table td {
+    padding: 0;
+    border: 0;
+  }
+  .aw-session-ip,
+  .aw-session-agent-cell {
+    grid-column: 1 / -1;
+  }
+  .aw-session-time-label {
+    display: block;
+  }
+}
 
 .aw-captcha-box {
   display: flex;
