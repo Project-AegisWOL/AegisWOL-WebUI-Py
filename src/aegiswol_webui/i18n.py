@@ -113,7 +113,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "servers.field.tls_verify": "校验 TLS 证书",
         "servers.field.is_default": "设为默认端点",
         "servers.token_keep_empty": "留空保留现有 Token",
-        "servers.empty": "尚未添加 AegisWOL Server 端点。",
+        "servers.empty": "暂无 AegisWOL Server 端点",
         # Routers
         "routers.title": "网关节点",
         "routers.col.client_id": "节点 ID",
@@ -245,6 +245,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "admin.captcha.verify_url": "后端校验 URL",
         "admin.captcha.verify_format": "请求格式",
         "admin.captcha.widget_html": "组件 HTML 模板",
+        "admin.captcha.widget_options": "组件适配选项（JSON）",
         "admin.captcha.widget_placeholders": "占位符：{{site_key}} {{api_endpoint}} {{token_field}} {{theme}} {{resolved_theme}} {{locale}} {{action}}",
         "admin.captcha.verify_options": "校验选项 JSON（可选）",
         "admin.captcha.csp_origins": "允许的 CSP 外部源",
@@ -405,7 +406,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "servers.field.tls_verify": "Verify TLS Certificate",
         "servers.field.is_default": "Set as Default Endpoint",
         "servers.token_keep_empty": "Leave blank to keep existing token",
-        "servers.empty": "No AegisWOL Server endpoints configured.",
+        "servers.empty": "No AegisWOL Server endpoints configured",
         # Routers
         "routers.title": "Router Nodes",
         "routers.col.client_id": "Node ID",
@@ -537,6 +538,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "admin.captcha.verify_url": "Verify URL",
         "admin.captcha.verify_format": "Request Format",
         "admin.captcha.widget_html": "Widget HTML Template",
+        "admin.captcha.widget_options": "Widget Adapter Options (JSON)",
         "admin.captcha.widget_placeholders": "Placeholders: {{site_key}} {{api_endpoint}} {{token_field}} {{theme}} {{resolved_theme}} {{locale}} {{action}}",
         "admin.captcha.verify_options": "Verify Options JSON (optional)",
         "admin.captcha.csp_origins": "Allowed CSP Origins",

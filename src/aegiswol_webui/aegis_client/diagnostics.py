@@ -29,9 +29,9 @@ def diagnose_task(task: dict[str, Any], *, locale: str = "zh-CN") -> TaskDiagnos
             severity="error",
             headline="无法查询任务状态" if zh else "Unable to Query Task",
             detail=(
-                f"上游查询失败：{poll_error}。请检查服务端点配置、Admin Token 与网络出口策略。"
+                f"查询失败：{poll_error}。请检查服务端点配置、Admin Token 与网络出口策略。"
                 if zh
-                else f"Upstream query failed: {poll_error}. Check server endpoint, Admin Token and egress policy."
+                else f"Query failed: {poll_error}. Check server endpoint, Admin Token and egress policy."
             ),
         )
     status = str(task.get("status") or "PENDING").upper()
@@ -49,11 +49,11 @@ def diagnose_task(task: dict[str, Any], *, locale: str = "zh-CN") -> TaskDiagnos
         return TaskDiagnosis(
             case_code="acked_confirmed",
             severity="success",
-            headline="网关已广播魔术包" if zh else "Magic Packet Broadcast Confirmed",
+            headline="已成功广播" if zh else "Broadcast Confirmed",
             detail=(
-                "网关已向局域网发送 102B UDP 唤醒帧。"
+                "网关已成功发送唤醒包"
                 if zh
-                else "Router transmitted 102B UDP WOL frame to LAN."
+                else "Router has successfully transmitted the magic packet."
             ),
         )
 
@@ -61,11 +61,11 @@ def diagnose_task(task: dict[str, Any], *, locale: str = "zh-CN") -> TaskDiagnos
         return TaskDiagnosis(
             case_code="pending_poll",
             severity="info",
-            headline="等待网关拉取" if zh else "Queued for Router Poll",
+            headline="等待拉取" if zh else "Queued for Router Poll",
             detail=(
-                "任务已入队，等待网关长轮询领取。"
+                "正在等待网关接收任务……"
                 if zh
-                else "Awaiting router client long-poll pickup."
+                else "Awaiting router to receive the task."
             ),
         )
 
@@ -78,9 +78,9 @@ def diagnose_task(task: dict[str, Any], *, locale: str = "zh-CN") -> TaskDiagnos
         return TaskDiagnosis(
             case_code="dispatched_awaiting_ack",
             severity="info",
-            headline="已下发，等待回执" if zh else "Dispatched, Awaiting ACK",
+            headline="等待回执" if zh else "Dispatched, Awaiting ACK",
             detail=(
-                f"已下发 {attempts} 次{err_suffix}，等待网关确认。"
+                f"已下发 {attempts} 次{err_suffix}，等待网关确认……"
                 if zh
                 else f"Dispatched {attempts}x{err_suffix}, awaiting router ACK."
             ),
@@ -92,9 +92,9 @@ def diagnose_task(task: dict[str, Any], *, locale: str = "zh-CN") -> TaskDiagnos
             severity="warning",
             headline=f"未知任务状态 ({status})" if zh else f"Unknown Task Status ({status})",
             detail=(
-                "上游返回了未识别的任务状态，请稍后刷新或检查服务端日志。"
+                "服务器返回了无法识别的任务状态，请稍后刷新或检查服务端日志"
                 if zh
-                else "Upstream returned an unrecognized task status. Refresh later or check server logs."
+                else "Server returned an unrecognized task status. Refresh later or check server logs."
             ),
         )
 
@@ -103,11 +103,11 @@ def diagnose_task(task: dict[str, Any], *, locale: str = "zh-CN") -> TaskDiagnos
         return TaskDiagnosis(
             case_code="expired_never_polled",
             severity="error",
-            headline="超时：网关未拉取任务" if zh else "Expired: Router Never Polled",
+            headline="网关无响应" if zh else "Router Unresponsive",
             detail=(
-                "有效期内网关未发起轮询，请排查网关在线状态、网络连接或 PSK 密钥。"
+                "网关未响应请求，请排查网关在线状态、网络连接或 PSK 密钥"
                 if zh
-                else "No authenticated poll received before TTL expired. Check router status and PSK."
+                else "Router never polled for the task. Check router online status, network connectivity, and PSK."
             ),
         )
 
@@ -115,11 +115,11 @@ def diagnose_task(task: dict[str, Any], *, locale: str = "zh-CN") -> TaskDiagnos
         return TaskDiagnosis(
             case_code="expired_local_udp_failure",
             severity="error",
-            headline=f"超时：网关发包失败 ({failure_code})"
+            headline=f"网关发包失败 ({failure_code})"
             if zh
-            else f"Expired: Router UDP Error ({failure_code})",
+            else f"Router UDP Error ({failure_code})",
             detail=(
-                f"网关重试 {attempts} 次均失败（{failure_code}），请排查局域网接口、广播地址与防火墙权限。"
+                f"网关重试 {attempts} 次均失败（{failure_code}），请检查局域网接口、广播地址与防火墙权限"
                 if zh
                 else f"Router failed {attempts}x with `{failure_code}`. Check LAN interface and broadcast permissions."
             ),
@@ -130,20 +130,20 @@ def diagnose_task(task: dict[str, Any], *, locale: str = "zh-CN") -> TaskDiagnos
         return TaskDiagnosis(
             case_code="expired_late_ack",
             severity="warning",
-            headline="迟到回执：唤醒包已发出" if zh else "Late ACK: Packet Transmitted After TTL",
+            headline="已超时的成功广播" if zh else "Broadcast Confirmed After Expiry",
             detail=(
-                f"网关已发送唤醒包，但回执于超时后到达（{late_ack_str}），目标设备通常已被唤醒。"
+                f"网关已发送唤醒包，但回执于超时后到达（{late_ack_str}）"
                 if zh
-                else f"Router sent magic packet, but ACK arrived after expiry ({late_ack_str})."
+                else f"Router transmitted the magic packet, but ACK arrived after expiry ({late_ack_str})."
             ),
         )
 
     return TaskDiagnosis(
         case_code="expired_dropped_or_proxy_buffered",
         severity="error",
-        headline="超时：回执丢失或代理缓冲" if zh else "Expired: ACK Lost or Proxy Buffered",
+        headline="回执丢失/代理缓冲" if zh else "ACK Lost / Proxy Buffered",
         detail=(
-            f"已下发 {attempts} 次但无回执，请排查链路丢包并确认反向代理已关闭缓冲 (proxy_buffering off)。"
+            f"已下发 {attempts} 次但无回执，请检查链路丢包并确认反向代理已关闭缓冲 (proxy_buffering off)。"
             if zh
             else f"Dispatched {attempts}x without ACK. Check packet loss and reverse proxy `proxy_buffering off`."
         ),
