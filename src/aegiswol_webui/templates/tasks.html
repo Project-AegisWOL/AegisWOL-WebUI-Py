@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% from "partials/task_status_badge.html" import task_status_badge %}
 {% block content %}
 <h1 class="mdui-typo-headline mdui-m-b-2">{{ t('tasks.title') }}</h1>
-<div class="aw-row-gap mdui-m-b-2" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML swap:150ms" hx-sync="#main-content:replace">
+<div class="aw-row-gap mdui-m-b-2" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="body:replace">
   {% for s in servers %}
   <a href="/tasks?server_id={{ s.id | urlencode }}" class="mdui-chip mdui-ripple {% if selected_server and selected_server.id == s.id %}mdui-color-theme{% endif %}">
     <span class="mdui-chip-title">{{ s.name }}</span>
@@ -34,7 +35,7 @@
 
 {% if next_cursor and selected_server %}
 <div class="mdui-m-t-2">
-  <a href="/tasks?server_id={{ selected_server.id | urlencode }}&cursor={{ next_cursor | urlencode }}" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple">{{ t('tasks.load_more') }}</a>
+  <a href="/tasks?server_id={{ selected_server.id | urlencode }}&cursor={{ next_cursor | urlencode }}" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="body:replace" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple">{{ t('tasks.load_more') }}</a>
 </div>
 {% endif %}
 
@@ -52,12 +53,11 @@
     </thead>
     <tbody>
       {% for h in local_history %}
-      {% set hst = (h.last_known_status or 'UNKNOWN') | upper %}
       <tr>
         <td>{{ h.device_name or t('tasks.adhoc') }}</td>
         <td class="mono">{{ h.mac }}</td>
         <td class="mono">{{ h.client_id }}</td>
-        <td><span class="aw-badge {% if hst == 'ACKED' %}aw-badge-ok{% elif hst == 'EXPIRED' %}aw-badge-err{% elif hst == 'PENDING' %}aw-badge-warn{% else %}aw-badge-info{% endif %}">{{ t('status.' ~ hst) }}</span></td>
+        <td>{{ task_status_badge((h.last_known_status or 'UNKNOWN') | upper) }}</td>
         <td class="mono">{{ fmt_time(h.created_at_ms) }}</td>
       </tr>
       {% else %}

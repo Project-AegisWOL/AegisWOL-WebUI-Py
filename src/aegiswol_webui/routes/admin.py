@@ -8,10 +8,10 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 
 from aegiswol_webui.auth.captcha import (
-    CAPTCHA_PRESETS,
     reset_captcha_config_in_db,
     save_captcha_config_to_db,
 )
+from aegiswol_webui.auth.captcha_presets import CAPTCHA_PRESETS
 from aegiswol_webui.config import VALID_PALETTES, VALID_REG_MODES, validate_footer_url
 from aegiswol_webui.errors import ConfigError, ValidationError
 from aegiswol_webui.i18n import t
@@ -60,11 +60,14 @@ async def admin_page(request: Request) -> Response:
         footer_source=footer_source,
         captcha_presets={
             k: {
-                **v,
+                **{
+                    name: value
+                    for name, value in v.items()
+                    if name not in {"required", "diagnostic_codes"}
+                },
                 "csp_origins": "\n".join(v["csp_origins"]),
-                "verify_options": json.dumps(v["verify_options"], ensure_ascii=True)
-                if v["verify_options"]
-                else "",
+                "widget_options": json.dumps(v["widget_options"], ensure_ascii=True),
+                "verify_options": json.dumps(v["verify_options"], ensure_ascii=True),
             }
             for k, v in CAPTCHA_PRESETS.items()
         },
@@ -92,6 +95,7 @@ async def admin_captcha_save(request: Request) -> Response:
         "widget_theme": _opt("widget_theme") or "auto",
         "script_url": _opt("script_url"),
         "widget_html": _opt("widget_html"),
+        "widget_options": _opt("widget_options"),
         "token_field": _opt("token_field"),
         "verify_url": _opt("verify_url"),
         "verify_format": _opt("verify_format"),

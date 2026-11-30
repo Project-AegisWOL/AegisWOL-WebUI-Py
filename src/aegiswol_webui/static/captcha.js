@@ -1,127 +1,245 @@
-/* AegisWOL WebUI.Py — Minimal extensible CAPTCHA runtime */
+/* CAPTCHA form lifecycle and configurable browser adapters. */
 (function () {
   "use strict";
-  var loaded = {};
 
-  function effectiveTheme(box) {
-    var pref = (box.dataset.theme || "auto").toLowerCase();
-    if (pref === "dark" || pref === "light") return pref;
-    var b = document.body.classList;
-    return b.contains("mdui-theme-layout-dark") ||
-      (b.contains("mdui-theme-layout-auto") && matchMedia("(prefers-color-scheme: dark)").matches)
+  const boxSelector = '[data-aw-captcha-box="1"]';
+  const scripts = new Map();
+  const mounted = new WeakMap();
+  let nextCallback = 0;
+
+  function valueAt(object, path) {
+    return path.split(".").reduce((value, key) => value?.[key], object);
+  }
+
+  function loadScript(url, params = {}) {
+    if (!url) return Promise.resolve();
+    const source = new URL(url, document.baseURI);
+    for (const [name, value] of Object.entries(params)) source.searchParams.set(name, value);
+    const key = source.href;
+    if (scripts.has(key)) return scripts.get(key);
+
+    const ready = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      const callback = "awCaptchaReady_" + ++nextCallback;
+      const callbackParams = Object.keys(params).filter(name => params[name] === "{{onload}}");
+      const timer = setTimeout(() => complete(new Error("CAPTCHA script timed out")), 20000);
+      function complete(error) {
+        clearTimeout(timer);
+        delete window[callback];
+        script.onerror = null;
+        if (error) {
+          script.remove();
+          scripts.delete(key);
+          reject(error);
+        } else {
+          resolve();
+        }
+      }
+      if (callbackParams.length) {
+        window[callback] = () => complete();
+        for (const name of callbackParams) source.searchParams.set(name, callback);
+      } else {
+        script.onload = () => complete();
+      }
+      script.async = true;
+      script.src = source.href;
+      script.onerror = () => complete(new Error("CAPTCHA script failed to load"));
+      document.head.appendChild(script);
+    });
+    scripts.set(key, ready);
+    return ready;
+  }
+
+  async function withTimeout(operation) {
+    let timer;
+    try {
+      return await Promise.race([
+        operation,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("CAPTCHA operation timed out")), 15000);
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function theme(box) {
+    const preference = box.dataset.theme;
+    if (preference !== "auto") return preference;
+    const classes = document.body.classList;
+    return classes.contains("mdui-theme-layout-dark") ||
+      (classes.contains("mdui-theme-layout-auto") && matchMedia("(prefers-color-scheme: dark)").matches)
       ? "dark"
       : "light";
   }
 
-  function findScriptByUrl(url) {
-    var scripts = document.querySelectorAll("script[data-aw-cap]");
-    for (var i = 0; i < scripts.length; i++) {
-      if (scripts[i].dataset.awCap === url) return scripts[i];
-    }
-    return null;
-  }
-
-  function loadScript(url, cb) {
-    if (!url) return cb();
-    if (loaded[url]) return cb();
-    var ex = findScriptByUrl(url);
-    if (ex) return ex.addEventListener("load", cb, { once: true });
-    var s = document.createElement("script");
-    s.src = url;
-    s.async = s.defer = true;
-    s.dataset.awCap = url;
-    s.addEventListener("load", function () { loaded[url] = 1; cb(); }, { once: true });
-    s.addEventListener("error", function () { if (s.parentNode) s.parentNode.removeChild(s); }, { once: true });
-    document.head.appendChild(s);
-  }
-
-  function syncBoxTheme(box) {
-    var prov = box.dataset.provider;
-    if ((prov === "recaptcha_v2" || prov === "hcaptcha") && box.dataset.theme === "auto") {
-      var t = box.querySelector("[data-theme]");
-      if (t && !t.querySelector("iframe")) {
-        t.setAttribute("data-theme", effectiveTheme(box));
+  const adapters = {
+    form({ element, options, setToken, signal }) {
+      if (options.token_event) {
+        element.addEventListener(options.token_event, event => {
+          setToken(valueAt(event, options.token_path || "detail"));
+        }, { signal });
       }
+      if (options.reset_event) {
+        element.addEventListener(options.reset_event, () => setToken(""), { signal });
+      }
+      return { reset: () => element[options.reset_method]?.() };
+    },
+
+    render({ element, options, theme }) {
+      if (element.querySelector("iframe")) return {};
+      const api = valueAt(window, options.api);
+      if (options.resolve_theme) element.dataset.theme = theme;
+      const id = api.render(element);
+      return {
+        reset: () => api[options.reset_method]?.(id),
+        destroy: () => api[options.remove_method]?.(id)
+      };
+    },
+
+    execute({ element, box, options }) {
+      const api = valueAt(window, options.api);
+      return {
+        async execute() {
+          if (api.ready) await new Promise(resolve => api.ready(resolve));
+          return api.execute(element.dataset.sitekey, { action: box.dataset.action });
+        }
+      };
     }
+  };
+
+  function findTokenField(root, name) {
+    return Array.from(root.querySelectorAll("input[name], textarea[name]"))
+      .find(input => input.name === name && !input.disabled);
   }
 
-  function syncAllThemes() {
-    document.querySelectorAll('[data-aw-captcha-box="1"]').forEach(syncBoxTheme);
-  }
-
-  function findInputByName(form, name) {
-    var inputs = form.querySelectorAll("input");
-    for (var i = 0; i < inputs.length; i++) {
-      if (inputs[i].name === name) return inputs[i];
-    }
-    return null;
+  function notify(message) {
+    document.dispatchEvent(new CustomEvent("showToast", { detail: { message } }));
   }
 
   function mountBox(box) {
-    if (box.dataset.awInit) return;
-    box.dataset.awInit = "1";
-    var form = box.closest("form"), prov = box.dataset.provider, field = box.dataset.tokenField;
+    const form = box.closest("form");
+    if (!form || mounted.has(box)) return;
 
-    // Resolve "auto" theme for providers that only accept light/dark
-    syncBoxTheme(box);
+    const options = JSON.parse(box.dataset.widgetOptions || "{}");
+    const element = options.selector ? box.querySelector(options.selector) : box;
+    const adapterName = element ? options.adapter || "form" : "form";
+    const field = box.dataset.tokenField;
+    const sourceField = options.response_field || field;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let ready;
+    let adapter;
+    let token;
+    let submitted = false;
+    let pending = false;
 
-    // Cap <cap-widget>: sync solve/reset to hidden field if needed
-    var cap = box.querySelector("cap-widget");
-    if (cap && form) {
-      cap.addEventListener("solve", function (e) {
-        var inp = findInputByName(form, field);
-        if (!inp) { inp = document.createElement("input"); inp.type = "hidden"; inp.name = field; form.appendChild(inp); }
-        if (e.detail && e.detail.token) inp.value = e.detail.token;
-      });
+    function setToken(value) {
+      if (!signal.aborted) token = typeof value === "string" ? value : "";
     }
 
-    // reCAPTCHA v3: execute on form submit and reset ready flag afterwards for safe retries
-    var v3 = box.querySelector('input[data-aw-recaptcha-v3="1"]');
-    if (v3 && form) {
-      form.addEventListener("submit", function (e) {
-        if (v3.dataset.ready) {
-          delete v3.dataset.ready;
-          return;
-        }
-        if (!window.grecaptcha || !window.grecaptcha.execute) return;
-        e.preventDefault();
-        window.grecaptcha.ready(function () {
-          window.grecaptcha.execute(v3.dataset.sitekey, { action: v3.dataset.action || "submit" })
-            .then(function (tok) {
-              v3.value = tok || "";
-              v3.dataset.ready = "1";
-              if (form.requestSubmit) form.requestSubmit(); else form.submit();
-            })
-            .catch(function () {
-              delete v3.dataset.ready;
-              if (window.mdui && window.mdui.snackbar) {
-                window.mdui.snackbar({ message: "CAPTCHA execution failed, please retry.", position: "bottom" });
-              }
-            });
+    function getToken() {
+      return (token ?? (findTokenField(box, sourceField)?.value ||
+        findTokenField(form, field)?.value || "")).trim();
+    }
+
+    function start() {
+      if (ready) return ready;
+      const context = {
+        box, element: element || box, options, signal, setToken, loadScript, theme: theme(box)
+      };
+      // Listen for form widget events before its script runs.
+      if (adapterName === "form") adapter ||= adapters.form(context);
+      ready = loadScript(box.dataset.scriptUrl, element ? options.script_params : undefined)
+        .then(async () => {
+          if (adapter || signal.aborted) return;
+          const factory = Object.hasOwn(adapters, adapterName)
+            ? adapters[adapterName]
+            : valueAt(window, adapterName);
+          adapter = await factory(context);
+          if (signal.aborted) adapter?.destroy?.();
+        })
+        .catch(error => {
+          ready = undefined;
+          throw error;
         });
-      });
+      return ready;
     }
 
-    // Load SDK script; if already loaded (e.g. after HTMX swap), explicitly render widget
-    var wasLoaded = Boolean(box.dataset.scriptUrl && loaded[box.dataset.scriptUrl]);
-    loadScript(box.dataset.scriptUrl, function () {
-      if (!wasLoaded) return;
-      var api = prov === "turnstile" ? window.turnstile : prov === "recaptcha_v2" ? window.grecaptcha : prov === "hcaptcha" ? window.hcaptcha : null;
-      var el = box.querySelector(".cf-turnstile, .g-recaptcha, .h-captcha");
-      if (api && api.render && el && !el.querySelector("iframe")) { try { api.render(el); } catch (_) {} }
-    });
+    function reset() {
+      submitted = false;
+      token = undefined;
+      const input = findTokenField(box, sourceField) || findTokenField(form, field);
+      if (input) input.value = "";
+      adapter?.reset?.();
+    }
+
+    mounted.set(box, reset);
+    box.addEventListener("htmx:beforeCleanupElement", event => {
+      if (event.target !== box) return;
+      controller.abort();
+      adapter?.destroy?.();
+      mounted.delete(box);
+    }, { signal });
+    form.addEventListener("formdata", event => {
+      const value = getToken();
+      if (!value) return;
+      event.formData.set(field, value);
+      if (field !== sourceField) event.formData.delete(sourceField);
+    }, { signal });
+    form.addEventListener("htmx:afterRequest", event => {
+      if (event.target === form && box.isConnected) reset();
+    }, { signal });
+
+    form.addEventListener("submit", async event => {
+      if (event.defaultPrevented) return;
+      if (!pending && !submitted && getToken()) {
+        submitted = true;
+        return;
+      }
+      // HTMX reads FormData on the form. Intercept before it handles the event.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (pending || submitted) return;
+      pending = true;
+      try {
+        await start();
+        if (signal.aborted || !form.isConnected) return;
+        if (!getToken() && adapter?.execute) {
+          setToken(await withTimeout(Promise.resolve(adapter.execute())));
+          if (!signal.aborted && !getToken()) throw new Error("Missing CAPTCHA token");
+        }
+        if (signal.aborted || !form.isConnected) return;
+        if (!getToken()) return notify(box.dataset.requiredMessage);
+        // The second submit follows the normal path with the token available.
+        pending = false;
+        form.requestSubmit(event.submitter);
+      } catch (_) {
+        if (!signal.aborted) notify(box.dataset.failedMessage);
+      } finally {
+        pending = false;
+        if (adapter?.execute) token = undefined;
+      }
+    }, { capture: true, signal });
+
+    start().catch(() => {});
   }
 
-  function mountAll(root) { (root || document).querySelectorAll('[data-aw-captcha-box="1"]').forEach(mountBox); }
-  document.addEventListener("DOMContentLoaded", function () { mountAll(document); });
-  document.addEventListener("htmx:afterSwap", function (e) {
-    var t = e.detail && e.detail.target;
-    mountAll((t && t.isConnected) ? t : (t && t.id ? document.getElementById(t.id) : null) || document);
-  });
-  document.addEventListener("htmx:historyRestore", function () { mountAll(document); });
-  document.addEventListener("aw-theme-changed", syncAllThemes);
-  if (window.matchMedia) {
-    var mq = window.matchMedia("(prefers-color-scheme: dark)");
-    if (mq.addEventListener) mq.addEventListener("change", syncAllThemes);
+  function mountAll(root) {
+    if (root.matches?.(boxSelector)) mountBox(root);
+    root.querySelectorAll(boxSelector).forEach(mountBox);
   }
+
+  document.addEventListener("DOMContentLoaded", () => mountAll(document));
+  document.addEventListener("htmx:afterSwap", event => {
+    const target = event.detail.target;
+    mountAll((target?.isConnected ? target : document.getElementById(target?.id)) || document);
+  });
+  document.addEventListener("htmx:historyRestore", () => mountAll(document));
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+      document.querySelectorAll(boxSelector).forEach(box => mounted.get(box)?.());
+    }
+  });
 })();

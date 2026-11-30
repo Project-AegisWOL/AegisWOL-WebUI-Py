@@ -54,6 +54,7 @@ auth:
     # Optional custom overrides (leave omitted to inherit preset defaults):
     # script_url: ""
     # widget_html: ""             # {{site_key}} {{api_endpoint}} {{token_field}} {{theme}} {{resolved_theme}} {{locale}} {{action}}
+    # widget_options: {}          # Browser adapter options, see docs/captcha.md
     # token_field: ""
     # verify_url: ""
     # verify_format: "form"       # form | json | query

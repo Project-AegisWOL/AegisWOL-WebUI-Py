@@ -217,11 +217,11 @@ class Repository:
     def __init__(self, conn: aiosqlite.Connection) -> None:
         self._c = conn
         self._lock = asyncio.Lock()
-        self._tx_depth = 0
+        self._tx_owner: asyncio.Task[Any] | None = None
 
     @asynccontextmanager
     async def _guard(self) -> AsyncIterator[None]:
-        if self._tx_depth > 0:
+        if self._tx_owner is not None and self._tx_owner is asyncio.current_task():
             # The current coroutine already holds the lock for its transaction.
             yield
             return
@@ -231,12 +231,13 @@ class Repository:
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[None]:
         """Run several repository calls in one atomic IMMEDIATE transaction."""
-        if self._tx_depth > 0:
+        task = asyncio.current_task()
+        if self._tx_owner is not None and self._tx_owner is task:
             yield
             return
         async with self._lock:
             await self._c.execute("BEGIN IMMEDIATE")
-            self._tx_depth = 1
+            self._tx_owner = task
             try:
                 yield
                 await self._c.execute("COMMIT")
@@ -245,7 +246,7 @@ class Repository:
                     await self._c.execute("ROLLBACK")
                 raise
             finally:
-                self._tx_depth = 0
+                self._tx_owner = None
 
     async def _exec(self, sql: str, params: tuple[Any, ...] = ()) -> Any:
         async with self._guard():
@@ -266,6 +267,16 @@ class Repository:
     async def get_setting(self, key: str, default: str) -> str:
         row = await self._one("SELECT value FROM instance_settings WHERE key = ?", (key,))
         return str(row["value"]) if row else default
+
+    async def get_settings(self, *keys: str) -> dict[str, str]:
+        if not keys:
+            return {}
+        placeholders = ", ".join("?" for _ in keys)
+        rows = await self._all(
+            f"SELECT key, value FROM instance_settings WHERE key IN ({placeholders})",  # noqa: S608
+            keys,
+        )
+        return {str(row["key"]): str(row["value"]) for row in rows}
 
     async def set_setting(self, key: str, value: str) -> None:
         await self._exec(

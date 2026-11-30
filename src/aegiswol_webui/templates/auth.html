@@ -45,7 +45,7 @@
       {% if github_enabled %}
       {% if allow_local_password %}<div class="mdui-divider mdui-m-y-2"></div>{% endif %}
       {% if captcha_enabled_for('oauth_login') %}
-      <form method="post" action="/auth/github/login" hx-boost="false">
+      <form method="post" action="/auth/github/login" hx-post="/auth/github/login" hx-swap="none">
         <input type="hidden" name="anon_csrf_token" value="{{ anon_csrf_token }}">
         <input type="hidden" name="intent" value="login">
         {{ captcha_widget('oauth_login', 'gh') }}
@@ -57,7 +57,7 @@
       {% endif %}
       {% if allow_local_password and registration_mode in ['open', 'invite_only'] %}
       <div class="aw-auth-switch">
-        <a href="/register" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML swap:120ms" class="mdui-btn mdui-ripple mdui-text-color-theme">{{ t('auth.go_register') }}</a>
+        <a href="/register" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="body:replace" class="mdui-btn mdui-ripple mdui-text-color-theme">{{ t('auth.go_register') }}</a>
       </div>
       {% endif %}
 
@@ -80,7 +80,8 @@
       {% endif %}
       {% if mode == 'register' and github_enabled %}
       {% if allow_local_password %}<div class="mdui-divider mdui-m-y-2"></div>{% endif %}
-      <form method="{{ 'post' if captcha_enabled_for('register') else 'get' }}" action="/auth/github/login" hx-boost="false">
+      <form method="{{ 'post' if captcha_enabled_for('register') else 'get' }}" action="/auth/github/login"
+        {% if captcha_enabled_for('register') %}hx-post="/auth/github/login" hx-swap="none"{% else %}hx-boost="false"{% endif %}>
         <input type="hidden" name="anon_csrf_token" value="{{ anon_csrf_token }}">
         <input type="hidden" name="intent" value="register">
         {% if registration_mode == 'invite_only' %}
@@ -92,7 +93,7 @@
       {% endif %}
       {% if mode == 'register' %}
       <div class="aw-auth-switch">
-        <a href="/login" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML swap:120ms" class="mdui-btn mdui-ripple mdui-text-color-theme">{{ t('auth.back_to_login') }}</a>
+        <a href="/login" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="body:replace" class="mdui-btn mdui-ripple mdui-text-color-theme">{{ t('auth.back_to_login') }}</a>
       </div>
       {% endif %}
       {% endif %}

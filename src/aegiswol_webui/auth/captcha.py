@@ -1,4 +1,4 @@
-"""Lean, extensible CAPTCHA framework supporting Turnstile, reCAPTCHA v2/v3, hCaptcha, Cap, and custom providers."""
+"""Configure CAPTCHA widgets and verify their tokens via HTTP."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 import httpx
 
 from aegiswol_webui.aegis_client.egress import METADATA_NETWORKS
+from aegiswol_webui.auth.captcha_presets import CAPTCHA_PRESETS
 from aegiswol_webui.crypto.vault import TokenVault, mask_token_hint
 from aegiswol_webui.db.repositories import Repository
 from aegiswol_webui.errors import ConfigError, ValidationError, VaultError
@@ -33,73 +34,6 @@ VALID_FORMATS = frozenset({"form", "json", "query"})
 
 _CSP_RE = re.compile(r"^https?://[a-zA-Z0-9.*:-]+$")
 _FIELD_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
-_RECAPTCHA_CSP = [
-    "https://www.google.com",
-    "https://www.gstatic.com",
-    "https://recaptcha.google.com",
-]
-
-# Preset protocol defaults — every field remains customizable in config.yaml or /admin.
-CAPTCHA_PRESETS: dict[str, dict[str, Any]] = {
-    "turnstile": {
-        "script_url": "https://challenges.cloudflare.com/turnstile/v0/api.js",
-        "widget_html": '<div class="cf-turnstile" data-sitekey="{{site_key}}" data-theme="{{theme}}" data-language="{{locale}}" data-action="{{action}}"></div>',
-        "token_field": "cf-turnstile-response",
-        "verify_url": "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-        "verify_format": "form",
-        "csp_origins": ["https://challenges.cloudflare.com"],
-        "verify_options": {},
-    },
-    "recaptcha_v2": {
-        "script_url": "https://www.google.com/recaptcha/api.js",
-        "widget_html": '<div class="g-recaptcha" data-sitekey="{{site_key}}" data-theme="{{resolved_theme}}"></div>',
-        "token_field": "g-recaptcha-response",
-        "verify_url": "https://www.google.com/recaptcha/api/siteverify",
-        "verify_format": "form",
-        "csp_origins": _RECAPTCHA_CSP,
-        "verify_options": {},
-    },
-    "recaptcha_v3": {
-        "script_url": "https://www.google.com/recaptcha/api.js?render={{site_key}}",
-        "widget_html": '<input type="hidden" name="{{token_field}}" data-aw-recaptcha-v3="1" data-sitekey="{{site_key}}" data-action="{{action}}">',
-        "token_field": "g-recaptcha-response",
-        "verify_url": "https://www.google.com/recaptcha/api/siteverify",
-        "verify_format": "form",
-        "csp_origins": _RECAPTCHA_CSP,
-        "verify_options": {"score_path": "score", "min_score": 0.5},
-    },
-    "hcaptcha": {
-        "script_url": "https://js.hcaptcha.com/1/api.js",
-        "widget_html": '<div class="h-captcha" data-sitekey="{{site_key}}" data-theme="{{resolved_theme}}"></div>',
-        "token_field": "h-captcha-response",
-        "verify_url": "https://api.hcaptcha.com/siteverify",
-        "verify_format": "form",
-        "csp_origins": [
-            "https://js.hcaptcha.com",
-            "https://hcaptcha.com",
-            "https://*.hcaptcha.com",
-        ],
-        "verify_options": {"sitekey_param": "sitekey"},
-    },
-    "cap": {
-        "script_url": "https://cdn.jsdelivr.net/npm/@cap.js/widget",
-        "widget_html": '<cap-widget data-cap-api-endpoint="{{api_endpoint}}" data-cap-hidden-field-name="{{token_field}}"></cap-widget>',
-        "token_field": "cap-token",
-        "verify_url": "{{api_endpoint}}siteverify",
-        "verify_format": "json",
-        "csp_origins": ["https://cdn.jsdelivr.net"],
-        "verify_options": {"remoteip_param": ""},
-    },
-    "custom": {
-        "script_url": "",
-        "widget_html": "",
-        "token_field": "captcha_token",
-        "verify_url": "",
-        "verify_format": "json",
-        "csp_origins": [],
-        "verify_options": {},
-    },
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +46,7 @@ class CaptchaConfig:
     secret_hint: str = ""
     api_endpoint: str = ""
     widget_theme: str = "auto"
+    widget_options: dict[str, Any] = field(default_factory=dict)
     script_url: str = ""
     widget_html: str = ""
     token_field: str = "captcha_token"
@@ -169,6 +104,7 @@ class CaptchaConfig:
             "site_key": self.site_key,
             "api_endpoint": self.api_endpoint,
             "widget_theme": self.widget_theme,
+            "widget_options": dict(self.widget_options),
             "script_url": self.script_url,
             "widget_html": self.widget_html,
             "token_field": self.token_field,
@@ -238,20 +174,20 @@ def _strict_bool(value: Any, default: bool) -> bool:
     return default
 
 
-def _parse_options(raw: Any, preset_opts: dict[str, Any]) -> dict[str, Any]:
+def _parse_object(raw: Any, label: str, defaults: dict[str, Any]) -> dict[str, Any]:
     if raw is None or raw == "":
-        opts: dict[str, Any] = dict(preset_opts)
-    else:
-        if isinstance(raw, str):
-            try:
-                loaded = json.loads(raw)
-            except json.JSONDecodeError as exc:
-                raise ValidationError(f"verify_options must be valid JSON: {exc}") from exc
-        else:
-            loaded = raw
-        if not isinstance(loaded, dict):
-            raise ValidationError("verify_options must be a JSON object")
-        opts = {str(k): v for k, v in loaded.items()}
+        return dict(defaults)
+    try:
+        loaded = json.loads(raw) if isinstance(raw, str) else raw
+    except json.JSONDecodeError as exc:
+        raise ValidationError(f"{label} must be valid JSON: {exc}") from exc
+    if not isinstance(loaded, dict):
+        raise ValidationError(f"{label} must be a JSON object")
+    return {str(k): v for k, v in loaded.items()}
+
+
+def _parse_options(raw: Any, preset_opts: dict[str, Any]) -> dict[str, Any]:
+    opts = _parse_object(raw, "verify_options", preset_opts)
 
     for map_key in ("headers", "params"):
         if map_key in opts and opts[map_key] is not None and not isinstance(opts[map_key], dict):
@@ -320,6 +256,14 @@ def resolve_captcha_config(
 
     try:
         opts = _parse_options(raw.get("verify_options"), p["verify_options"])
+        widget_options = _parse_object(
+            raw.get("widget_options"), "widget_options", p["widget_options"]
+        )
+        script_params = widget_options.get("script_params", {})
+        if not isinstance(script_params, dict) or not all(
+            isinstance(key, str) and isinstance(value, str) for key, value in script_params.items()
+        ):
+            raise ValidationError("widget_options.script_params must map strings to strings")
         csp = _parse_csp(p["csp_origins"] if raw.get("csp_origins") is None else raw["csp_origins"])
         cfg = CaptchaConfig(
             enabled=enabled,
@@ -330,6 +274,7 @@ def resolve_captcha_config(
             secret_hint=secret_hint or (mask_token_hint(secret_key) if secret_key.strip() else ""),
             api_endpoint=str(raw.get("api_endpoint") or "").strip(),
             widget_theme=theme,
+            widget_options=widget_options,
             script_url=_pick("script_url"),
             widget_html=_pick("widget_html"),
             token_field=token_field,
@@ -350,13 +295,9 @@ def resolve_captcha_config(
         if enabled:
             if not cfg.render_verify_url():
                 raise ValidationError("captcha.verify_url (or api_endpoint) is required")
-            if provider == "cap" and not cfg.api_endpoint:
-                raise ValidationError("captcha.api_endpoint is required for Cap")
-            if (
-                provider in {"turnstile", "recaptcha_v2", "recaptcha_v3", "hcaptcha"}
-                and not cfg.site_key
-            ):
-                raise ValidationError(f"captcha.site_key is required for {provider}")
+            for required in p.get("required", ()):
+                if not getattr(cfg, required):
+                    raise ValidationError(f"captcha.{required} is required for {provider}")
             secret_in = str(opts.get("secret_in", "body")).lower()
             if secret_in not in {"body", "bearer", "header", "none"}:
                 raise ValidationError(
@@ -454,7 +395,12 @@ async def verify_captcha_token(
     payload: dict[str, Any] = dict(o.get("params") or {})
     payload[str(o.get("token_param", "response"))] = tok
     if o.get("remoteip_param", "remoteip") and remote_ip:
-        payload[str(o.get("remoteip_param", "remoteip"))] = remote_ip
+        try:
+            address = ipaddress.ip_address(remote_ip)
+        except ValueError:
+            pass
+        else:
+            payload[str(o.get("remoteip_param", "remoteip"))] = str(address).partition("%")[0]
     if o.get("sitekey_param") and cfg.site_key:
         payload[str(o["sitekey_param"])] = cfg.site_key
 
@@ -467,7 +413,10 @@ async def verify_captcha_token(
     elif secret_in == "header" and secret_header and cfg.secret_key:
         headers[secret_header] = cfg.secret_key
 
-    timeout = max(2.0, min(30.0, float(o.get("timeout", 10))))
+    configured_timeout = o.get("timeout")
+    timeout = max(
+        2.0, min(30.0, float(configured_timeout if configured_timeout is not None else 10))
+    )
     fail_open = _strict_bool(o.get("fail_open", False), False)
     tls_verify = _strict_bool(o.get("tls_verify", True), True)
     close_client = http_client is None
@@ -506,6 +455,16 @@ async def verify_captcha_token(
 
     found, val = _json_path(data, success_path)
     if not (found and bool(val)):
+        _, raw_codes = _json_path(data, "error-codes")
+        allowed_codes = CAPTCHA_PRESETS.get(cfg.provider, {}).get("diagnostic_codes", ())
+        if isinstance(raw_codes, list):
+            codes = sorted(
+                {code for code in raw_codes if isinstance(code, str) and code in allowed_codes}
+            )
+            if codes:
+                logger.warning(
+                    "CAPTCHA verification rejected (%s): %s", cfg.provider, ", ".join(codes)
+                )
         return False
     score_path, min_score = str(o.get("score_path") or ""), o.get("min_score")
     if score_path and min_score is not None:
@@ -568,7 +527,8 @@ async def load_effective_captcha_config(
     ``fallback`` is the last known-good effective config kept by the running
     process (see WebUIState.captcha_last_good).  CLI callers leave it unset.
     """
-    raw_json = await repo.get_setting(CAPTCHA_SETTING_CONFIG_KEY, "")
+    settings = await repo.get_settings(CAPTCHA_SETTING_CONFIG_KEY, CAPTCHA_SETTING_SECRET_KEY)
+    raw_json = settings.get(CAPTCHA_SETTING_CONFIG_KEY, "")
     if not raw_json.strip():
         return base_cfg
     try:
@@ -579,7 +539,7 @@ async def load_effective_captcha_config(
         return _degraded_captcha(base_cfg, fallback, f"stored config is invalid JSON: {exc}")
 
     secret_plain, secret_hint = base_cfg.secret_key, base_cfg.secret_hint
-    raw_sec = await repo.get_setting(CAPTCHA_SETTING_SECRET_KEY, "")
+    raw_sec = settings.get(CAPTCHA_SETTING_SECRET_KEY, "")
     if raw_sec.strip():
         try:
             s_obj = json.loads(raw_sec)
@@ -611,30 +571,32 @@ async def save_captcha_config_to_db(
     new_secret_key: str = "",
     clear_db_secret: bool = False,
 ) -> CaptchaConfig:
-    current = await load_effective_captcha_config(repo, vault, base_cfg)
     new_sec = new_secret_key.strip()
-    eff_sec = new_sec or (base_cfg.secret_key if clear_db_secret else current.secret_key)
-    eff_hint = (
-        mask_token_hint(new_sec)
-        if new_sec
-        else (base_cfg.secret_hint if clear_db_secret else current.secret_hint)
-    )
-    resolved = resolve_captcha_config(
-        raw_updates, secret_key=eff_sec, secret_hint=eff_hint, source="db"
-    )
-    if new_sec:
-        await _store_encrypted_secret(repo, *vault.encrypt_token(new_sec, **_VAULT_ARGS))
-    elif clear_db_secret:
-        await repo.delete_setting(CAPTCHA_SETTING_SECRET_KEY)
-    await repo.set_setting(
-        CAPTCHA_SETTING_CONFIG_KEY, json.dumps(resolved.to_storage_dict(), ensure_ascii=True)
-    )
+    async with repo.transaction():
+        current = await load_effective_captcha_config(repo, vault, base_cfg)
+        eff_sec = new_sec or (base_cfg.secret_key if clear_db_secret else current.secret_key)
+        eff_hint = (
+            mask_token_hint(new_sec)
+            if new_sec
+            else (base_cfg.secret_hint if clear_db_secret else current.secret_hint)
+        )
+        resolved = resolve_captcha_config(
+            raw_updates, secret_key=eff_sec, secret_hint=eff_hint, source="db"
+        )
+        if new_sec:
+            await _store_encrypted_secret(repo, *vault.encrypt_token(new_sec, **_VAULT_ARGS))
+        elif clear_db_secret:
+            await repo.delete_setting(CAPTCHA_SETTING_SECRET_KEY)
+        await repo.set_setting(
+            CAPTCHA_SETTING_CONFIG_KEY, json.dumps(resolved.to_storage_dict(), ensure_ascii=True)
+        )
     return resolved
 
 
 async def reset_captcha_config_in_db(repo: Repository) -> None:
-    await repo.delete_setting(CAPTCHA_SETTING_CONFIG_KEY)
-    await repo.delete_setting(CAPTCHA_SETTING_SECRET_KEY)
+    async with repo.transaction():
+        await repo.delete_setting(CAPTCHA_SETTING_CONFIG_KEY)
+        await repo.delete_setting(CAPTCHA_SETTING_SECRET_KEY)
 
 
 async def rotate_captcha_secret_in_db(repo: Repository, vault: TokenVault) -> bool:

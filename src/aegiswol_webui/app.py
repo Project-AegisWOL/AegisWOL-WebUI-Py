@@ -94,6 +94,8 @@ def create_app(
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
+        if resp.headers.get("Content-Type", "").startswith("text/html"):
+            resp.headers.setdefault("Cache-Control", "no-store")
         cap_cfg: CaptchaConfig | None = None
         if not request.url.path.startswith(("/static/", "/brand/icon/")) and hasattr(
             request.app.state, "webui"

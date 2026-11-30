@@ -19,6 +19,7 @@ from aegiswol_webui.aegis_client.diagnostics import diagnose_task
 from aegiswol_webui.auth.captcha import (
     INVALID_CONFIG_SOURCE,
     CaptchaConfig,
+    build_csp_header,
     load_effective_captcha_config,
     verify_captcha_token,
 )
@@ -394,7 +395,9 @@ async def base_ctx(
             {
                 "captcha": captcha_cfg,
                 "captcha_html": rendered_html,
+                "captcha_action": scope,
                 "captcha_script_url": captcha_cfg.render_script_url(locale=locale),
+                "t": lambda key: t(locale, key),
             }
         )
         return Markup(rendered)  # noqa: S704
@@ -420,6 +423,7 @@ async def base_ctx(
         "fmt_time": fmt_time,
         "diagnose": lambda tk: diagnose_task(tk, locale=locale),
         "captcha_cfg": captcha_cfg,
+        "page_csp": build_csp_header(captcha_cfg),
         "captcha_enabled_for": _captcha_enabled_for,
         "captcha_widget": _captcha_widget,
         "footer_text": footer_text,

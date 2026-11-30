@@ -266,13 +266,20 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
             )
             assert r_wake.status_code == 200
             assert 'hx-trigger="every 1.5s"' in r_wake.text
+            assert '<span class="aw-badge aw-badge-warn">Pending</span>' in r_wake.text
             assert len(woken_requests) == 1
             assert woken_requests[0]["mac"] == "aa:bb:cc:dd:ee:01"
 
             r_poll = await client.get(f"/ui/tasks/{srv.id}/task-1/poll")
+            acknowledged_badge = '<span class="aw-badge aw-badge-ok">Acknowledged</span>'
             assert r_poll.status_code == 200
-            assert "ACKED" in r_poll.text
+            assert acknowledged_badge in r_poll.text
             assert 'hx-trigger="every 1.5s"' not in r_poll.text
+            r_tasks_zh = await client.get("/tasks")
+            assert r_tasks_zh.status_code == 200
+            assert '<html lang="zh-CN">' in r_tasks_zh.text
+            assert r_tasks_zh.text.count(acknowledged_badge) == 2
+            assert f"<td>{acknowledged_badge}</td>" in r_tasks_zh.text
 
             # 9. Batch Wake by Group ("NAS-Cluster") wakes both devices concurrently
             r_batch = await client.post(
@@ -330,10 +337,14 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
 
             # 12. Appearance is rendered by the server: no shell swapping, no optimistic patches
             assert admin_user.theme_preference == "system"
-            r_home_html = (await client.get("/")).text
+            r_home_page = await client.get("/")
+            assert r_home_page.headers["cache-control"] == "no-store"
+            r_home_html = r_home_page.text
             assert 'data-theme="system"' in r_home_html
             assert 'data-palette="pink"' in r_home_html
-            assert 'id="main-content"' in r_home_html and "hx-history-elt" in r_home_html
+            assert 'id="main-content"' in r_home_html
+            assert '"historyCacheSize": 0' in r_home_html
+            assert '"refreshOnHistoryMiss": true' in r_home_html
             assert 'action="/settings/quick-theme"' in r_home_html
             assert 'href="/?lang=en-US"' in r_home_html
             assert "applyPalette(" not in r_home_html and "cycleTheme(" not in r_home_html
@@ -381,8 +392,8 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
             assert r_tasks.status_code == 200
             assert "2026-11-26 12:00:00 UTC" in r_tasks.text
             assert "2026-11-26T12:00:00Z" not in r_tasks.text
-            assert "ACKED (ACKED)" not in r_tasks.text
-            assert "EXPIRED (EXPIRED)" not in r_tasks.text
+            assert r_tasks.text.count(acknowledged_badge) == 2
+            assert f"<td>{acknowledged_badge}</td>" in r_tasks.text
             r_settings = await client.get("/settings")
             assert r_settings.status_code == 200
             # Prefilled MDUI floating labels must be lifted server-side, not only by JS.
@@ -805,10 +816,9 @@ async def test_bugfix_regressions_xss_filters_polling_import_and_sessions(tmp_pa
             assert "Box_100%" in r_like.text
             assert "OtherBox" not in r_like.text
 
-            # 6. Devices HTML uses AwDialog, hx-history-elt, hx-sync replace, and preserves server_id in lang link
+            # 6. Devices HTML uses AwDialog and shares navigation sync with the toolbar.
             r_dev_html = (await client.get(f"/?server_id={srv_a.id}")).text
-            assert "hx-history-elt" in r_dev_html
-            assert 'hx-sync="#main-content:replace"' in r_dev_html
+            assert 'hx-sync="body:replace"' in r_dev_html
             assert 'data-aw-dialog="#dlg-add-device"' in r_dev_html
             assert 'mdui-dialog="' not in r_dev_html
             assert f"server_id={srv_a.id}" in r_dev_html and "lang=en-US" in r_dev_html
@@ -920,7 +930,7 @@ async def test_device_edit_updates_in_place_without_legacy_paths(tmp_path: Path)
 
             page = (await client.get("/")).text
             assert 'id="dlg-edit-device"' in page and 'name="device_id"' in page
-            assert "@click='openEdit(" in page and "hx-history-elt" in page
+            assert "@click='openEdit(" in page
 
             update = {
                 "csrf_token": csrf,
@@ -1024,6 +1034,13 @@ def test_ui_palettes_and_dialog_textfield_invariants() -> None:
         assert f"--aw-bar: {pal.swatch};" in css
         assert TRANSLATIONS["zh-CN"][f"admin.palette.{pal.id}"] == expected_zh[pal.id]
         assert TRANSLATIONS["en-US"][f"admin.palette.{pal.id}"] == pal.id.capitalize()
+    # Each palette needs a loading-bar colour distinct from its appbar colour.
+    for pal in PALETTES:
+        owner = ":root" if pal.id == "pink" else f"body.aw-palette-{pal.id}"
+        rule = css.split(owner + " {", 1)[1].split("}", 1)[0]
+        assert "--aw-progress:" in rule
+    assert "#aw-progress .mdui-progress-indeterminate" in css
+    assert "var(--aw-progress) !important" in css
     assert TRANSLATIONS["en-US"]["admin.captcha_card"] == "CAPTCHA Settings"
 
     # Unified time formatting handles epoch ms and ISO-8601 strings (including microseconds)
@@ -1050,9 +1067,9 @@ def test_ui_palettes_and_dialog_textfield_invariants() -> None:
         "<div class=\"mdui-textfield-helper\">{{ t('devices.field.ttl_hint') }}</div>"
         in devices_html
     )
-    # Search input replaces #devices-grid via outerHTML (prevents nested grid) and filter chips delay swap for ripple
+    # Search replaces the grid, and filter navigation swaps before another page request can start.
     assert 'hx-target="#devices-grid"\n      hx-swap="outerHTML"' in devices_html
-    assert 'hx-swap="outerHTML swap:150ms"' in devices_html
+    assert 'hx-swap="outerHTML"\n    hx-sync="body:replace"' in devices_html
     # App-shell carries dataset metadata to sync <body> on HTMX login/logout swaps
     assert 'data-csrf-token="{{ csrf_token }}"' in base_html
     assert "data-has-user=" in base_html
@@ -1071,11 +1088,9 @@ async def test_theme_events_profile_email_footer_and_async_pills(tmp_path: Path)
     from aegiswol_webui.errors import ConfigError
     from aegiswol_webui.i18n import t
 
-    # Unknown task status is never misdiagnosed as EXPIRED and has i18n coverage
+    # Unknown task status has its own diagnostic case.
     d_unk = diagnose_task({"status": "UNKNOWN", "attempt_count": 0}, locale="zh-CN")
     assert d_unk.case_code == "unknown_status"
-    assert t("zh-CN", "status.UNKNOWN") != "status.UNKNOWN"
-    assert t("en-US", "status.UNKNOWN") != "status.UNKNOWN"
 
     # Footer URL validator rejects javascript:, data:, and protocol-relative URLs
     assert validate_footer_url("/privacy") == "/privacy"

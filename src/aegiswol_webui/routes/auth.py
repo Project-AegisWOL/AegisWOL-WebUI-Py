@@ -35,6 +35,7 @@ from aegiswol_webui.web_helpers import (
     TEMPLATES,
     base_ctx,
     form_dict,
+    is_htmx,
     issue_session_and_redirect,
     redirect_with_msg,
     require_auth,
@@ -392,6 +393,13 @@ async def github_start(request: Request) -> Response:
     else:
         params = {str(k): str(v) for k, v in request.query_params.items()}
     locale = resolve_locale(request, state.config)
+
+    def redirect_to_auth_page(path: str, message: str) -> Response:
+        response = redirect_with_msg(path, msg=message)
+        if is_htmx(request):
+            return Response(status_code=204, headers={"HX-Redirect": response.headers["location"]})
+        return response
+
     intent = params.get("intent", "login")
     if intent not in {"login", "register", "link"}:
         intent = "login"
@@ -405,24 +413,24 @@ async def github_start(request: Request) -> Response:
             "registration_mode", state.config.auth.registration_mode
         )
         if reg_mode == "closed":
-            return redirect_with_msg("/login", msg="Registration closed")
+            return redirect_to_auth_page("/login", t(locale, "msg.reg_closed"))
         try:
             await verify_captcha_scope(
                 request, state, scope="register", params=params, locale=locale
             )
         except ValidationError as exc:
-            return redirect_with_msg("/register", msg=exc.message)
+            return redirect_to_auth_page("/register", exc.message)
         if reg_mode == "invite_only":
             invite = (params.get("invite_code") or "").strip()
             if not invite or not await state.repo.peek_invite_code_valid(invite):
-                return redirect_with_msg("/register", msg="Valid invite code required")
+                return redirect_to_auth_page("/register", "Valid invite code required")
     elif intent == "login":
         try:
             await verify_captcha_scope(
                 request, state, scope="oauth_login", params=params, locale=locale
             )
         except ValidationError as exc:
-            return redirect_with_msg("/login", msg=exc.message)
+            return redirect_to_auth_page("/login", exc.message)
     raw_state = generate_opaque_token(32)
     verifier, challenge = generate_pkce_pair()
     await state.repo.save_oauth_state(
@@ -439,6 +447,9 @@ async def github_start(request: Request) -> Response:
         state=raw_state,
         code_challenge=challenge,
     )
+    if is_htmx(request):
+        # Keep the POST same-origin, then let HTMX navigate to GitHub separately.
+        return Response(status_code=204, headers={"HX-Redirect": url})
     return RedirectResponse(url=url, status_code=302)
 
 

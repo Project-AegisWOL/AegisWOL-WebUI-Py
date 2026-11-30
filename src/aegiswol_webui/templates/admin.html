@@ -81,10 +81,11 @@
     "provider": captcha_cfg.provider,
     "script_url": captcha_cfg.script_url,
     "widget_html": captcha_cfg.widget_html,
+    "widget_options": captcha_cfg.widget_options | tojson,
     "token_field": captcha_cfg.token_field,
     "verify_url": captcha_cfg.verify_url,
     "verify_format": captcha_cfg.verify_format,
-    "verify_options": (captcha_cfg.verify_options | tojson) if captcha_cfg.verify_options else "",
+    "verify_options": captcha_cfg.verify_options | tojson,
     "csp_origins": captcha_cfg.csp_origins | join('\n')
   } | tojson }}</script>
   <form method="post" action="/admin/captcha" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML">
@@ -112,12 +113,9 @@
         <div class="aw-field">
           <label class="aw-field-label">{{ t('admin.captcha.provider') }}</label>
           <select name="provider" class="aw-select" x-model="provider" @change="applyPreset()">
-            <option value="custom">{{ t('admin.captcha.provider.custom') }}</option>
-            <option value="turnstile">Cloudflare Turnstile</option>
-            <option value="recaptcha_v2">Google reCAPTCHA v2</option>
-            <option value="recaptcha_v3">Google reCAPTCHA v3</option>
-            <option value="hcaptcha">hCaptcha</option>
-            <option value="cap">Cap (cap.js PoW)</option>
+            {% for provider, preset in captcha_presets.items() %}
+            <option value="{{ provider }}">{{ preset.label or t('admin.captcha.provider.custom') }}</option>
+            {% endfor %}
           </select>
         </div>
         <div class="aw-field">
@@ -201,6 +199,10 @@
           <label class="mdui-textfield-label">{{ t('admin.captcha.widget_html') }}</label>
           <textarea class="mdui-textfield-input mono" rows="2" name="widget_html" x-model="widget_html"></textarea>
           <div class="mdui-textfield-helper">{{ t('admin.captcha.widget_placeholders') }}</div>
+        </div>
+        <div class="mdui-textfield">
+          <label class="mdui-textfield-label">{{ t('admin.captcha.widget_options') }}</label>
+          <textarea class="mdui-textfield-input mono" rows="2" name="widget_options" x-model="widget_options"></textarea>
         </div>
         <div class="aw-form-grid-2">
           <div class="mdui-textfield">

@@ -14,6 +14,7 @@ import yaml
 
 from aegiswol_webui.app import create_app
 from aegiswol_webui.auth.captcha import (
+    CAPTCHA_SETTING_CONFIG_KEY,
     CAPTCHA_SETTING_SECRET_KEY,
     build_csp_header,
     load_effective_captcha_config,
@@ -145,6 +146,8 @@ async def test_presets_and_custom_provider_verification() -> None:
                 "widget_html": "<div></div>",
                 "verify_url": "https://custom.local/v",
                 "verify_format": "json",
+                "script_url": "/widgets/example.js",
+                "widget_options": {"adapter": "ExampleCaptcha.mount"},
                 "verify_options": {
                     "secret_header": "X-Key",
                     "token_param": "pow",
@@ -155,6 +158,8 @@ async def test_presets_and_custom_provider_verification() -> None:
             secret_key="k",
         )
         assert await verify_captcha_token(custom, token="p1", http_client=cli)
+        assert not await verify_captcha_token(custom, token="wrong", http_client=cli)
+        assert resolve_captcha_config(custom.to_storage_dict(), secret_key="k") == custom
 
         s2xx = resolve_captcha_config(
             {
@@ -194,6 +199,120 @@ async def test_presets_and_custom_provider_verification() -> None:
     with pytest.raises(ValidationError, match="min_score"):
         resolve_captcha_config({"verify_options": {"min_score": 2.5}})
     assert "frame-src" not in build_csp_header(resolve_captcha_config({}))
+
+
+@pytest.mark.parametrize(
+    ("peer", "expected_ip"),
+    [("fe80::1%eth0", "fe80::1"), ("unix-socket", None), ("2001:db8::1", "2001:db8::1")],
+)
+async def test_hcaptcha_setup_sends_valid_client_ip_and_logs_rejections(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, peer: str, expected_ip: str | None
+) -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert req.method == "POST"
+        assert str(req.url) == "https://api.hcaptcha.com/siteverify"
+        params = parse_qs(req.content.decode())
+        token = params.pop("response")
+        expected = {"secret": ["hc-secret"], "sitekey": ["hc-key"]}
+        if expected_ip is not None:
+            expected["remoteip"] = [expected_ip]
+        assert params == expected
+        if token == ["expired-token"]:
+            return httpx.Response(
+                200,
+                json={"success": False, "error-codes": ["expired-input-response", "expired-token"]},
+            )
+        assert token == ["fresh-token"]
+        return httpx.Response(200, json={"success": True})
+
+    cfg = _make_cfg(
+        tmp_path,
+        captcha_raw={
+            "enabled": True,
+            "provider": "hcaptcha",
+            "site_key": "hc-key",
+            "scopes": ["setup"],
+            "verify_options": {"sitekey_param": "sitekey", "timeout": None},
+        },
+        captcha_secret="hc-secret",
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as verifier:
+        app = create_app(cfg, password_hasher=FAST_HASHER, captcha_http_client=verifier)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app, client=(peer, 1234)),
+                base_url="http://testserver",
+            ) as client,
+        ):
+            setup = await client.get("/setup")
+            assert 'data-token-field="h-captcha-response"' in setup.text
+            data = {
+                "anon_csrf_token": client.cookies[ANON_CSRF_COOKIE_NAME],
+                "username": "admin",
+                "display_name": "Admin",
+                "password": "StrongPassword123!",
+            }
+            denied = await client.post(
+                "/setup", data=data | {"h-captcha-response": "expired-token"}
+            )
+            assert denied.status_code == 400
+            assert "expired-input-response" in caplog.text
+            assert "expired-token" not in caplog.text
+            assert "hc-secret" not in caplog.text
+
+            accepted = await client.post(
+                "/setup", data=data | {"h-captcha-response": "fresh-token"}
+            )
+            assert accepted.status_code == 303
+            assert SESSION_COOKIE_NAME in accepted.cookies
+
+
+async def test_failed_captcha_key_change_keeps_the_previous_pair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = _make_cfg(tmp_path)
+    base = cfg.auth.captcha
+    app = create_app(cfg)
+    async with app.router.lifespan_context(app):
+        repo, vault = app.state.webui.repo, app.state.webui.vault
+        options = {"enabled": True, "provider": "hcaptcha", "site_key": "old-site"}
+        original = await save_captcha_config_to_db(
+            repo, vault, base, options, new_secret_key="old-secret"
+        )
+        legacy = original.to_storage_dict()
+        del legacy["widget_options"]
+        await repo.set_setting(CAPTCHA_SETTING_CONFIG_KEY, json.dumps(legacy))
+        writing_config = asyncio.Event()
+        reading_config = asyncio.Event()
+        finish_write = asyncio.Event()
+        set_setting = repo.set_setting
+
+        async def fail_config_write(key: str, value: str) -> None:
+            if key == CAPTCHA_SETTING_CONFIG_KEY:
+                writing_config.set()
+                await finish_write.wait()
+                raise RuntimeError("failed to write configuration")
+            await set_setting(key, value)
+
+        async def load_config_during_write():
+            reading_config.set()
+            return await load_effective_captcha_config(repo, vault, base)
+
+        monkeypatch.setattr(repo, "set_setting", fail_config_write)
+        saving = asyncio.create_task(
+            save_captcha_config_to_db(
+                repo, vault, base, options | {"site_key": "new-site"}, new_secret_key="new-secret"
+            )
+        )
+        await writing_config.wait()
+        loading = asyncio.create_task(load_config_during_write())
+        await reading_config.wait()
+        finish_write.set()
+        with pytest.raises(RuntimeError, match="failed to write configuration"):
+            await saving
+        latest = await loading
+        assert latest == original
 
 
 async def test_webui_captcha_routes_and_admin_live_settings(tmp_path: Path) -> None:
@@ -329,6 +448,21 @@ async def test_webui_captcha_routes_and_admin_live_settings(tmp_path: Path) -> N
                     data={"intent": "login", "cf-turnstile-response": "cf-ok"},
                 )
             ).status_code == 302
+            hx = {"HX-Request": "true"}
+            for intent, path in [("login", "/login"), ("register", "/register")]:
+                oauth_params = {"intent": intent, "invite_code": inv}
+                denied = await c.post("/auth/github/login", headers=hx, data=oauth_params)
+                assert denied.status_code == 204
+                assert denied.headers["HX-Redirect"].startswith(f"{path}?msg=")
+                allowed = await c.post(
+                    "/auth/github/login",
+                    headers=hx,
+                    data=oauth_params | {"cf-turnstile-response": "cf-ok"},
+                )
+                assert allowed.status_code == 204
+                assert allowed.headers["HX-Redirect"].startswith(
+                    "https://github.com/login/oauth/authorize?"
+                )
 
             assert (
                 await c.post(

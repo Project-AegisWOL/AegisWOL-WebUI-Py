@@ -34,3 +34,9 @@ auth:
 - Locked out? Stop the service and run `aegiswol-webui disable-captcha --config ./config.yaml`.
 
 See [`config.example.yaml`](../config.example.yaml) for all keys.
+
+## Custom providers
+
+Choose `custom` and configure `script_url`, `widget_html`, `token_field`, and `verify_url`. Use `verify_options` to map the HTTP request and response, and `csp_origins` for widget origins.
+
+A widget can write its token to the form or emit an event configured by `widget_options` (`selector`, `token_event`, and `token_path`). For other SDKs, point `widget_options.adapter` at a global function in your script. It receives `{ element, setToken, signal }` and can return `execute`, `reset`, and `destroy` methods.
