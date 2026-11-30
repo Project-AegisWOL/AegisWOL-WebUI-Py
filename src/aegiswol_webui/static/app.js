@@ -11,6 +11,7 @@
   var resizeHandler = null;
   var keydownHandler = null;
   var pendingScroll = null;
+  var pageRequestId = 0;
 
   function isZh() {
     return (document.documentElement.lang || "zh-CN").toLowerCase().indexOf("en") !== 0;
@@ -388,6 +389,14 @@
     }
   }
 
+  function cleanPageUrl(path) {
+    var url = new URL(path, window.location.href);
+    if (!url.searchParams.has("msg") && !url.searchParams.has("lang")) return path;
+    url.searchParams.delete("msg");
+    url.searchParams.delete("lang");
+    return url.pathname + url.search + url.hash;
+  }
+
   function flushMainMeta() {
     var main = document.getElementById("main-content");
     if (!main) return;
@@ -405,14 +414,6 @@
     if (main.dataset.flashMsg) {
       showToast(main.dataset.flashMsg);
       main.dataset.flashMsg = "";
-    }
-    if (window.history && history.replaceState && window.location.search) {
-      var u = new URL(window.location.href);
-      if (u.searchParams.has("msg") || u.searchParams.has("lang")) {
-        u.searchParams.delete("msg");
-        u.searchParams.delete("lang");
-        history.replaceState(null, "", u.pathname + u.search + u.hash);
-      }
     }
   }
 
@@ -499,6 +500,7 @@
         showAdvanced: (init.provider || "custom") === "custom",
         script_url: init.script_url || "",
         widget_html: init.widget_html || "",
+        widget_options: init.widget_options || "",
         token_field: init.token_field || "captcha_token",
         verify_url: init.verify_url || "",
         verify_format: init.verify_format || "json",
@@ -507,7 +509,7 @@
         applyPreset: function () {
           var p = this.presets[this.provider];
           if (!p) return;
-          ["script_url", "widget_html", "token_field", "verify_url", "verify_format", "verify_options", "csp_origins"]
+          ["script_url", "widget_html", "widget_options", "token_field", "verify_url", "verify_format", "verify_options", "csp_origins"]
             .forEach(function (k) { this[k] = p[k] || ""; }, this);
           if (this.provider === "custom") this.showAdvanced = true;
         }
@@ -537,8 +539,36 @@
     }
   }
 
+  document.addEventListener("htmx:configRequest", function (evt) {
+    var link = evt.detail.elt;
+    if (link.id === "aw-lang-switch") {
+      // hx-boost captures the original href. The toolbar survives main-content swaps.
+      evt.detail.path = link.getAttribute("href");
+    }
+  });
+
+  document.addEventListener("htmx:beforeHistoryUpdate", function (evt) {
+    var update = evt.detail.history;
+    update.path = cleanPageUrl(update.path);
+  });
+
   document.addEventListener("htmx:beforeRequest", function (evt) {
     var xhr = evt && evt.detail && evt.detail.xhr;
+    var target = evt.detail.target;
+    if (xhr && target && (target.id === "main-content" || target.id === "app-shell")) {
+      var requestId = ++pageRequestId;
+      var source = evt.detail.elt;
+      // A form can finish after another page opens, including when its source is detached.
+      var ignoreStaleResponse = function (response) {
+        if (response.detail.xhr === xhr && requestId !== pageRequestId) {
+          response.preventDefault();
+        }
+      };
+      source.addEventListener("htmx:beforeOnLoad", ignoreStaleResponse);
+      xhr.addEventListener("loadend", function () {
+        source.removeEventListener("htmx:beforeOnLoad", ignoreStaleResponse);
+      }, { once: true });
+    }
     if (xhr && !isBackgroundRequest(evt)) {
       inFlightRequests.add(xhr);
       renderLoadingBar();
@@ -586,6 +616,16 @@
     }
     var tgt = evt.detail && evt.detail.target;
     if (evt.detail && evt.detail.shouldSwap && tgt && (tgt.id === "main-content" || tgt.id === "app-shell")) {
+      var pageCsp = document.querySelector('meta[name="aw-page-csp"]');
+      var responseCsp = xhr && xhr.getResponseHeader("Content-Security-Policy");
+      if (pageCsp && responseCsp && pageCsp.content !== responseCsp &&
+          xhr.responseURL && xhr.responseText.includes('data-aw-captcha-box="1"')) {
+        // A fragment swap keeps the document's original policy. Reload as a GET
+        // so newly enabled providers can load under the policy on the response.
+        evt.preventDefault();
+        window.location.assign(xhr.responseURL);
+        return;
+      }
       pendingScroll = {
         pathname: window.location.pathname,
         cursor: new URLSearchParams(window.location.search).get("cursor") || "",
@@ -593,12 +633,7 @@
       };
       closeMobileDrawer();
       if (AwDialog.isOpen()) {
-        AwDialog.close();
-        var elt = evt.detail.elt;
-        var baseSwap = evt.detail.swapOverride || (elt && elt.getAttribute && elt.getAttribute("hx-swap")) || "outerHTML";
-        if (baseSwap.indexOf("swap:") === -1) {
-          evt.detail.swapOverride = baseSwap + " swap:300ms";
-        }
+        AwDialog.forceCleanup();
       }
     }
   });
@@ -629,16 +664,6 @@
     flushMainMeta();
   });
 
-  document.addEventListener("htmx:historyRestore", function () {
-    AwDialog.forceCleanup();
-    syncBodyFromShell();
-    if (window.mdui && window.mdui.mutation) {
-      window.mdui.mutation(document);
-    }
-    syncTextFields(document);
-    flushMainMeta();
-  });
-
   document.addEventListener("aw-theme-changed", function (evt) {
     var d = evt && evt.detail;
     if (d && d.mode) {
@@ -651,6 +676,13 @@
   });
 
   window.addEventListener("DOMContentLoaded", function () {
+    // Remove snapshots from earlier releases, including when the current page skips history saving.
+    try {
+      window.localStorage.removeItem("htmx-history-cache");
+    } catch (_) {}
+    var path = window.location.pathname + window.location.search + window.location.hash;
+    var cleanPath = cleanPageUrl(path);
+    if (path !== cleanPath) history.replaceState(history.state, "", cleanPath);
     syncBodyFromShell();
     flushMainMeta();
     syncTextFields(document);

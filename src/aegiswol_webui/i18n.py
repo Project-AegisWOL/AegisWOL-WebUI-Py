@@ -90,14 +90,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "icon.tv": "影音终端",
         "icon.memory": "计算节点",
         "icon.cloud_queue": "云",
-        # Task Status Badges
-        "status.PENDING": "排队中",
-        "status.DISPATCHED": "已下发",
-        "status.ACKED": "已发包",
-        "status.EXPIRED": "已超时",
-        "status.UNKNOWN": "未知",
-        "task.attempts": "重试 {count} 次",
-        "task.poll_error": "状态查询中断",
         # Servers
         "servers.title": "服务端点",
         "servers.add": "新增端点",
@@ -145,6 +137,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "routers.token_unavailable": "无法读取此端点的 Admin Token。",
         "routers.mutation_failed": "无法确认节点管理操作的结果，请刷新列表后查看。",
         # Tasks
+        "task.attempts": "尝试 {count} 次",
+        "task.poll_error": "状态查询中断",
         "tasks.title": "任务记录",
         "tasks.meta.created": "创建时间",
         "tasks.meta.expires": "过期时间",
@@ -383,14 +377,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "icon.tv": "Media TV",
         "icon.memory": "Compute Node",
         "icon.cloud_queue": "Virtual Host",
-        # Task Status Badges
-        "status.PENDING": "PENDING",
-        "status.DISPATCHED": "DISPATCHED",
-        "status.ACKED": "ACKED",
-        "status.EXPIRED": "EXPIRED",
-        "status.UNKNOWN": "UNKNOWN",
-        "task.attempts": "{count} attempts",
-        "task.poll_error": "Status poll interrupted",
         # Servers
         "servers.title": "Server Endpoints",
         "servers.add": "Add Endpoint",
@@ -438,6 +424,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "routers.token_unavailable": "Could not read the Admin Token for this endpoint.",
         "routers.mutation_failed": "The result could not be confirmed. Refresh the node list to check.",
         # Tasks
+        "task.attempts": "{count} attempts",
+        "task.poll_error": "Status poll interrupted",
         "tasks.title": "Task History",
         "tasks.meta.created": "Created",
         "tasks.meta.expires": "Expires",

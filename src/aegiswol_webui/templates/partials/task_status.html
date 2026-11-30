@@ -1,3 +1,4 @@
+{% from "partials/task_status_badge.html" import task_status_badge %}
 {% set status = (task.status or 'PENDING') | upper %}
 {% set is_active = (not poll_error) and (status in ['PENDING', 'DISPATCHED']) %}
 <div
@@ -19,12 +20,9 @@
     </div>
     <div class="mdui-text-color-theme-secondary mdui-m-t-1">{{ poll_error }}</div>
     {% else %}
-    {% set status_label = t('status.' ~ status) %}
     <div class="aw-row-between">
       <strong>{{ diag.headline }}</strong>
-      <span class="aw-badge {% if status == 'ACKED' %}aw-badge-ok{% elif status == 'EXPIRED' %}aw-badge-err{% elif status == 'PENDING' %}aw-badge-warn{% else %}aw-badge-info{% endif %}">
-        {{ status_label }}{% if status_label | upper != status %} ({{ status }}){% endif %}
-      </span>
+      {{ task_status_badge(status) }}
     </div>
     <div class="mdui-text-color-theme-secondary mdui-m-t-1">{{ diag.detail }}</div>
     <div class="mono mdui-text-color-theme-disabled aw-task-meta">

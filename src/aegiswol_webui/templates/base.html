@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="htmx-config" content='{"scrollIntoViewOnBoost": false}'>
+  {# History entries restore through the server so the shell uses the current session and locale. #}
+  <meta name="htmx-config" content='{"scrollIntoViewOnBoost": false, "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
+  <meta name="aw-page-csp" content="{{ page_csp }}">
   <title>{{ page_title }} — {{ brand_title }}</title>
   {% if favicon_url %}<link rel="icon" href="{{ favicon_url }}">{% endif %}
   <link rel="stylesheet" href="/static/vendor/css/mdui.min.css">
@@ -43,7 +45,7 @@
         {% endif %}
         <a
           href="/"
-          {% if user %}hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="#main-content:replace" @click="activeNav = 'devices'"{% endif %}
+          {% if user %}hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="body:replace"{% endif %}
           class="mdui-typo-title"
         >{{ brand_title }}</a>
         <div class="mdui-toolbar-spacer"></div>
@@ -55,6 +57,8 @@
             hx-target="#app-shell"
             hx-select="#app-shell"
             hx-swap="outerHTML"
+            hx-sync="body:replace"
+            hx-replace-url="true"
             class="mdui-btn mdui-btn-icon mdui-ripple mdui-ripple-white aw-toolbar-btn aw-lang-btn {{ 'aw-lang-en' if locale == 'zh-CN' else 'aw-lang-zh' }}"
             title="{{ t('settings.field.locale') }}"
           >{{ 'EN' if locale == 'zh-CN' else '中' }}</a>
@@ -102,30 +106,30 @@
         <div class="mdui-typo-subheading">{{ user.display_name }}</div>
         <div class="mdui-typo-caption-opacity">@{{ user.username }} · {{ t('role.' ~ user.role) }}</div>
       </div>
-      <div class="mdui-list" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="#main-content:replace">
-        <a href="/" @click="activeNav = 'devices'" class="mdui-list-item mdui-ripple" :class="activeNav === 'devices' && 'mdui-list-item-active'">
+      <div class="mdui-list" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="body:replace">
+        <a href="/" class="mdui-list-item mdui-ripple" :class="activeNav === 'devices' && 'mdui-list-item-active'">
           <i class="mdui-list-item-icon mdui-icon material-icons">devices</i>
           <div class="mdui-list-item-content">{{ t('nav.devices') }}</div>
         </a>
-        <a href="/routers" @click="activeNav = 'routers'" class="mdui-list-item mdui-ripple" :class="activeNav === 'routers' && 'mdui-list-item-active'">
+        <a href="/routers" class="mdui-list-item mdui-ripple" :class="activeNav === 'routers' && 'mdui-list-item-active'">
           <i class="mdui-list-item-icon mdui-icon material-icons">router</i>
           <div class="mdui-list-item-content">{{ t('nav.routers') }}</div>
         </a>
-        <a href="/tasks" @click="activeNav = 'tasks'" class="mdui-list-item mdui-ripple" :class="activeNav === 'tasks' && 'mdui-list-item-active'">
+        <a href="/tasks" class="mdui-list-item mdui-ripple" :class="activeNav === 'tasks' && 'mdui-list-item-active'">
           <i class="mdui-list-item-icon mdui-icon material-icons">history</i>
           <div class="mdui-list-item-content">{{ t('nav.tasks') }}</div>
         </a>
-        <a href="/servers" @click="activeNav = 'servers'" class="mdui-list-item mdui-ripple" :class="activeNav === 'servers' && 'mdui-list-item-active'">
+        <a href="/servers" class="mdui-list-item mdui-ripple" :class="activeNav === 'servers' && 'mdui-list-item-active'">
           <i class="mdui-list-item-icon mdui-icon material-icons">dns</i>
           <div class="mdui-list-item-content">{{ t('nav.servers') }}</div>
         </a>
         <div class="mdui-divider"></div>
-        <a href="/settings" @click="activeNav = 'settings'" class="mdui-list-item mdui-ripple" :class="activeNav === 'settings' && 'mdui-list-item-active'">
+        <a href="/settings" class="mdui-list-item mdui-ripple" :class="activeNav === 'settings' && 'mdui-list-item-active'">
           <i class="mdui-list-item-icon mdui-icon material-icons">account_circle</i>
           <div class="mdui-list-item-content">{{ t('nav.settings') }}</div>
         </a>
         {% if user.role == 'admin' %}
-        <a href="/admin" @click="activeNav = 'admin'" class="mdui-list-item mdui-ripple" :class="activeNav === 'admin' && 'mdui-list-item-active'">
+        <a href="/admin" class="mdui-list-item mdui-ripple" :class="activeNav === 'admin' && 'mdui-list-item-active'">
           <i class="mdui-list-item-icon mdui-icon material-icons">security</i>
           <div class="mdui-list-item-content">{{ t('nav.admin') }}</div>
         </a>
@@ -137,7 +141,6 @@
     <main
       class="mdui-container mdui-p-t-3 mdui-p-b-5 aw-main"
       id="main-content"
-      hx-history-elt
       data-active-nav="{{ active_nav }}"
       data-flash-msg="{{ flash_msg or '' }}"
       data-current-url="{{ current_url }}"

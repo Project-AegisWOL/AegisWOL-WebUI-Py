@@ -6,6 +6,8 @@
 /* 1. Instance palettes & semantic defaults (mirrored in palettes.py; pink is the :root default) */
 :root {
   --aw-bar: #ff6fa5;
+  /* Loading bar must contrast with the appbar, not blend into it. */
+  --aw-progress: #6b0f38;
   --aw-primary: #ff5c97;
   --aw-primary-dark: #e84382;
   --aw-accent: #ff9ec4;
@@ -37,6 +39,7 @@ body {
 
 body.aw-palette-violet {
   --aw-bar: #7b1fa2;
+  --aw-progress: #e1bee7;
   --aw-primary: #6a1b9a;
   --aw-primary-dark: #4a148c;
   --aw-accent: #8e24aa;
@@ -48,6 +51,7 @@ body.aw-palette-violet {
 
 body.aw-palette-indigo {
   --aw-bar: #3949ab;
+  --aw-progress: #c5cae9;
   --aw-primary: #3f51b5;
   --aw-primary-dark: #303f9f;
   --aw-accent: #5c6bc0;
@@ -59,6 +63,7 @@ body.aw-palette-indigo {
 
 body.aw-palette-teal {
   --aw-bar: #00898b;
+  --aw-progress: #b2dfdb;
   --aw-primary: #007f82;
   --aw-primary-dark: #005f63;
   --aw-accent: #26b8ba;
@@ -70,6 +75,7 @@ body.aw-palette-teal {
 
 body.aw-palette-blue {
   --aw-bar: #29a8ec;
+  --aw-progress: #013a5c;
   --aw-primary: #039be5;
   --aw-primary-dark: #0277bd;
   --aw-accent: #4fc3f7;
@@ -81,6 +87,7 @@ body.aw-palette-blue {
 
 body.aw-palette-amber {
   --aw-bar: #b45309;
+  --aw-progress: #ffe0b2;
   --aw-primary: #b45309;
   --aw-primary-dark: #92400e;
   --aw-accent: #f59e0b;
@@ -92,6 +99,7 @@ body.aw-palette-amber {
 
 /* Dark surfaces with palette-tinted accents (manual dark + auto system dark) */
 body.mdui-theme-layout-dark {
+  --aw-progress: var(--aw-bar-dark);
   --aw-link: var(--aw-bar-dark);
   --aw-focus: var(--aw-bar-dark);
   --aw-field-label: rgba(255, 255, 255, 0.7);
@@ -122,6 +130,7 @@ body.mdui-theme-layout-dark .aw-avatar-tint {
 
 @media (prefers-color-scheme: dark) {
   body.mdui-theme-layout-auto {
+    --aw-progress: var(--aw-bar-dark);
     --aw-link: var(--aw-bar-dark);
     --aw-focus: var(--aw-bar-dark);
     --aw-field-label: rgba(255, 255, 255, 0.7);
@@ -218,6 +227,8 @@ body:not(.mdui-theme-layout-dark) {
   background-color: var(--aw-focus) !important;
 }
 
+/* MDUI hard-codes indigo on the indicator itself; keep all progress pieces on-palette. */
+.mdui-progress-indeterminate,
 .mdui-progress-indeterminate::before,
 .mdui-progress-indeterminate::after {
   background-color: var(--aw-focus) !important;
@@ -286,11 +297,20 @@ body:not(.mdui-theme-layout-dark) {
   top: 0;
   left: 0;
   right: 0;
-  height: 3px;
+  height: 4px;
   z-index: 9999;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+#aw-progress .mdui-progress {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+#aw-progress .mdui-progress-indeterminate,
+#aw-progress .mdui-progress-indeterminate::before,
+#aw-progress .mdui-progress-indeterminate::after {
+  background-color: var(--aw-progress) !important;
 }
 #aw-progress.htmx-request {
   opacity: 1;
@@ -555,16 +575,9 @@ a.mdui-chip.htmx-request {
   overflow: hidden;
   animation: aw-auth-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.htmx-swapping .aw-auth-card {
-  opacity: 0;
-  transform: translateY(-8px) scale(0.985);
-  transition: opacity 0.12s ease, transform 0.12s ease;
-}
 @media (prefers-reduced-motion: reduce) {
-  .aw-auth-card,
-  .htmx-swapping .aw-auth-card {
+  .aw-auth-card {
     animation: none;
-    transition: none;
   }
 }
 .aw-auth-head {

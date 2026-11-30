@@ -1,0 +1,4 @@
+{% macro task_status_badge(status) -%}
+  {% set colors = {'ACKED': 'ok', 'EXPIRED': 'err', 'PENDING': 'warn'} -%}
+  <span class="aw-badge aw-badge-{{ colors.get(status, 'info') }}">{{ 'Acknowledged' if status == 'ACKED' else status | capitalize }}</span>
+{%- endmacro %}

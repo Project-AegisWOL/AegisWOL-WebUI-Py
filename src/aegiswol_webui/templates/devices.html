@@ -119,8 +119,8 @@
     hx-boost="true"
     hx-target="#main-content"
     hx-select="#main-content"
-    hx-swap="outerHTML swap:150ms"
-    hx-sync="#main-content:replace"
+    hx-swap="outerHTML"
+    hx-sync="body:replace"
   >
     <a href="/" class="mdui-chip mdui-ripple {% if not selected_server_id and not selected_group and not favorites_only %}mdui-color-theme{% endif %}">
       <span class="mdui-chip-title">{{ t('devices.all_servers') }}</span>

@@ -12,7 +12,7 @@
       <div class="mdui-typo-caption-opacity mdui-m-y-1">{{ t('devices.empty_has_server') }}</div>
       {% else %}
       <div class="mdui-typo-caption-opacity mdui-m-y-1">{{ t('devices.empty_desc') }}</div>
-      <a href="/servers" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="#main-content:replace" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-m-t-1">{{ t('devices.go_servers') }}</a>
+      <a href="/servers" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="body:replace" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-m-t-1">{{ t('devices.go_servers') }}</a>
       {% endif %}
     </div>
   {% endif %}
