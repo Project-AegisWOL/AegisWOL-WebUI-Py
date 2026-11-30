@@ -854,7 +854,10 @@ async def test_bugfix_regressions_xss_filters_polling_import_and_sessions(tmp_pa
                 assert "location" not in issued.headers and "hx-trigger" not in issued.headers
                 assert 'hx-history="false"' in issued.text
                 assert "data-aw-copy-button" in issued.text
-                match = re.search(r"<textarea[^>]+data-aw-copy-source[^>]*>(aw-inv-[0-9a-f]{16})</textarea>", issued.text)
+                match = re.search(
+                    r"<textarea[^>]+data-aw-copy-source[^>]*>(aw-inv-[0-9a-f]{16})</textarea>",
+                    issued.text,
+                )
                 assert match is not None
                 code = match[1]
                 assert issued.text.count(code) == 1

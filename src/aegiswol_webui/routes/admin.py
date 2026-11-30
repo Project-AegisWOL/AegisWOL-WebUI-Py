@@ -222,6 +222,7 @@ async def admin_invite_create(request: Request) -> Response:
         session=sess,
         active_nav="admin",
     )
+    # Issuing a code leaves the registration policy under its own form.
     raw_code, _ = await state.repo.create_invite_code(
         created_by_user_id=user.id,
         max_uses=max_uses,
