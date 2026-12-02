@@ -8,7 +8,8 @@
   <meta name="htmx-config" content='{"scrollIntoViewOnBoost": false, "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
   <meta name="aw-page-csp" content="{{ page_csp }}">
   <title>{{ page_title }} — {{ brand_title }}</title>
-  {% if favicon_url %}<link rel="icon" href="{{ favicon_url }}">{% endif %}
+  {# resolve_favicon_href always returns a non-empty href (bundled default when unset). #}
+  <link rel="icon" href="{{ favicon_url }}">
   <link rel="stylesheet" href="/static/vendor/css/mdui.min.css">
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/vendor/htmx.min.js" defer></script>

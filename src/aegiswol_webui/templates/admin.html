@@ -297,7 +297,7 @@
         <td class="mono">{{ inv.code_preview }}</td>
         <td>{{ inv.note or '—' }}</td>
         <td class="mono">{{ inv.use_count }} / {{ inv.max_uses }}</td>
-        <td class="mono">{{ fmt_time(inv.expires_at_ms) }}</td>
+        <td class="mono">{{ fmt_time_tag(inv.expires_at_ms) }}</td>
         <td><span class="aw-badge {{ 'aw-badge-err' if inv.revoked else 'aw-badge-ok' }}">{{ t('admin.status.revoked') if inv.revoked else t('admin.status.active') }}</span></td>
         <td>
           {% if not inv.revoked %}
@@ -335,7 +335,7 @@
         <td><strong>{{ u.username }}</strong> ({{ u.display_name }})</td>
         <td>{{ t('role.' ~ u.role) }}</td>
         <td><span class="aw-badge {{ 'aw-badge-ok' if u.is_active else 'aw-badge-warn' }}">{{ t('admin.status.active') if u.is_active else t('admin.status.disabled') }}</span></td>
-        <td class="mono">{{ fmt_time(u.last_login_at_ms) }}</td>
+        <td class="mono">{{ fmt_time_tag(u.last_login_at_ms) }}</td>
         <td>
           {% if u.id != user.id %}
           <form method="post" action="/admin/users/{{ u.id }}/toggle-active" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" class="aw-m-0">

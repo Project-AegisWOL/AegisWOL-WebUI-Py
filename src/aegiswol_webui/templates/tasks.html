@@ -22,9 +22,9 @@
       <div class="mdui-card-primary-subtitle mono">{{ task.client_id }} · {{ task.broadcast_ipv4 }}:{{ task.port }}</div>
     </div>
     <div class="mdui-card-content mdui-p-t-0">
-      <div class="aw-meta"><span>{{ t('tasks.meta.created') }}</span><span class="mono">{{ fmt_time(task.created_at) }}</span></div>
-      <div class="aw-meta"><span>{{ t('tasks.meta.expires') }}</span><span class="mono">{{ fmt_time(task.expires_at) }}</span></div>
-      <div class="aw-meta"><span>{{ t('tasks.meta.acked') }}</span><span class="mono">{{ fmt_time(task.acked_at) }}</span></div>
+      <div class="aw-meta"><span>{{ t('tasks.meta.created') }}</span><span class="mono">{{ fmt_time_tag(task.created_at) }}</span></div>
+      <div class="aw-meta"><span>{{ t('tasks.meta.expires') }}</span><span class="mono">{{ fmt_time_tag(task.expires_at) }}</span></div>
+      <div class="aw-meta"><span>{{ t('tasks.meta.acked') }}</span><span class="mono">{{ fmt_time_tag(task.acked_at) }}</span></div>
       {% set server_id = selected_server.id if selected_server else '' %}
       {% set diag = diagnose(task) %}
       {% include "partials/task_status.html" %}
@@ -58,7 +58,7 @@
         <td class="mono">{{ h.mac }}</td>
         <td class="mono">{{ h.client_id }}</td>
         <td>{{ task_status_badge((h.last_known_status or 'UNKNOWN') | upper) }}</td>
-        <td class="mono">{{ fmt_time(h.created_at_ms) }}</td>
+        <td class="mono">{{ fmt_time_tag(h.created_at_ms) }}</td>
       </tr>
       {% else %}
       <tr><td colspan="5">{{ t('tasks.empty') }}</td></tr>

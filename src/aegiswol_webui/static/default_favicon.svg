@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="86 86 340 340">
+  <style>
+    .bg { fill: #FFFFFF; }
+    .mono { fill: #000000; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #121212; }
+      .mono { fill: #FFFFFF; }
+    }
+  </style>
+
+  <rect class="bg" x="86" y="86" width="340" height="340" rx="68" />
+
+  <path fill="#FF0000" d="M158 106h218v46H136v-24Z" />
+  <path class="mono" fill-rule="evenodd" d="M148 342l74-174h68l74 174h-56l-12-36h-80l-12 36Zm108-128-24 58h48Z" />
+  <path fill="#00AEFF" d="M136 358h180l24 48H158l-22-22Zm194 0h22l24 48h-22Z" />
+</svg>

@@ -14,7 +14,7 @@
   <div class="mdui-card-content mdui-p-t-1">
     <div class="aw-meta"><span class="mdui-text-color-theme-secondary">{{ t('devices.meta.mac') }}</span><span class="mono">{{ d.mac }}</span></div>
     <div class="aw-meta"><span class="mdui-text-color-theme-secondary">{{ t('devices.meta.broadcast') }}</span><span class="mono">{{ d.broadcast_ipv4 }}:{{ d.port }}</span></div>
-    <div class="aw-meta"><span class="mdui-text-color-theme-secondary">{{ t('devices.meta.last_woken') }}</span><span id="last-woken-{{ d.id }}" class="mono">{{ fmt_time(d.last_woken_at_ms, t('devices.never_woken')) }}</span></div>
+    <div class="aw-meta"><span class="mdui-text-color-theme-secondary">{{ t('devices.meta.last_woken') }}</span><span id="last-woken-{{ d.id }}" class="mono">{{ fmt_time_tag(d.last_woken_at_ms, t('devices.never_woken')) }}</span></div>
     {% if d.notes %}<div class="mdui-typo-caption-opacity mdui-m-t-1">{{ d.notes }}</div>{% endif %}
     <div id="task-box-{{ d.id }}">
       {% if d.last_task_id and d.last_task_status %}

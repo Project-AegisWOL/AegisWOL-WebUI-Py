@@ -1,4 +1,4 @@
-"""Custom favicon comes from ui.favicon_url in config.yaml, not a bundled icon."""
+"""An empty ui.favicon_url uses the bundled default icon; a configured URL overrides it."""
 
 from __future__ import annotations
 
@@ -96,14 +96,15 @@ def test_load_config_reads_favicon_url(tmp_path: Path, monkeypatch: pytest.Monke
 @pytest.mark.parametrize(
     ("favicon_url", "expected"),
     [
-        ("", None),
+        ("", '<link rel="icon" href="/static/default_favicon.svg">'),
         ("/static/brand.png", '<link rel="icon" href="/static/brand.png">'),
         ("@favicon.png", '<link rel="icon" href="/brand/icon/favicon.png">'),
     ],
 )
 async def test_favicon_link_rendered_by_base_template(
-    tmp_path: Path, favicon_url: str, expected: str | None
+    tmp_path: Path, favicon_url: str, expected: str
 ) -> None:
+    """Exactly one icon link is emitted; a custom URL replaces the default href."""
     app = create_app(_config(tmp_path, favicon_url), password_hasher=PasswordHasher())
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
@@ -113,10 +114,26 @@ async def test_favicon_link_rendered_by_base_template(
         ) as client:
             page = await client.get("/setup")
             assert page.status_code == 200
-            if expected:
-                assert expected in page.text
-            else:
-                assert 'rel="icon"' not in page.text
+            assert expected in page.text
+            assert page.text.count('rel="icon"') == 1
+            if favicon_url:
+                assert "/static/default_favicon.svg" not in page.text
+
+
+async def test_bundled_default_favicon_is_served(tmp_path: Path) -> None:
+    """The fallback href points at a real packaged asset, not a dead link."""
+    app = create_app(_config(tmp_path, ""), password_hasher=PasswordHasher())
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+            follow_redirects=False,
+        ) as client:
+            res = await client.get("/static/default_favicon.svg")
+            assert res.status_code == 200
+            assert res.headers["content-type"].startswith("image/svg+xml")
+            assert b"<svg" in res.content
+            assert "X-Content-Type-Options" in res.headers
 
 
 async def test_favicon_url_is_html_escaped(tmp_path: Path) -> None:

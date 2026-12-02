@@ -142,7 +142,7 @@
         </td>
         <td role="cell">
           <span class="aw-session-time-label mdui-text-color-theme-secondary" aria-hidden="true">{{ t('settings.col.last_active') }}</span>
-          <span class="aw-session-time mono">{{ fmt_time(s.last_seen_at_ms) }}</span>
+          <span class="aw-session-time mono">{{ fmt_time_tag(s.last_seen_at_ms) }}</span>
         </td>
         <td role="cell">
           <button type="button" class="mdui-btn mdui-ripple mdui-text-color-red" hx-post="/settings/sessions/{{ s.id }}/revoke" hx-target="#sess-{{ s.id }}" hx-swap="outerHTML">

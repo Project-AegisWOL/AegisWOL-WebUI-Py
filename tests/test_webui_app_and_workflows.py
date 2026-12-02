@@ -395,12 +395,12 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
             r_routers = await client.get("/routers")
             assert r_routers.status_code == 200
             assert "2026-11-26 12:00:00 UTC" in r_routers.text
-            assert "2026-11-26T12:00:00Z" not in r_routers.text
+            assert 'datetime="2026-11-26T12:00:00Z" data-aw-time' in r_routers.text
 
             r_tasks = await client.get("/tasks")
             assert r_tasks.status_code == 200
             assert "2026-11-26 12:00:00 UTC" in r_tasks.text
-            assert "2026-11-26T12:00:00Z" not in r_tasks.text
+            assert 'datetime="2026-11-26T12:00:00Z" data-aw-time' in r_tasks.text
             assert r_tasks.text.count(acknowledged_badge) == 2
             assert f"<td>{acknowledged_badge}</td>" in r_tasks.text
             r_settings = await client.get("/settings")
@@ -1096,12 +1096,37 @@ def test_ui_palettes_and_dialog_textfield_invariants() -> None:
     assert TRANSLATIONS["en-US"]["admin.captcha_card"] == "CAPTCHA Settings"
 
     # Unified time formatting handles epoch ms and ISO-8601 strings (including microseconds)
-    from aegiswol_webui.i18n import fmt_time
+    from aegiswol_webui.i18n import fmt_time, fmt_time_tag
 
     assert fmt_time("2026-11-27T07:42:35.534626Z") == "2026-11-27 07:42:35 UTC"
     assert fmt_time(1_764_229_355_534) == "2025-11-27 07:42:35 UTC"
     assert fmt_time(None) == "—"
     assert fmt_time("") == "—"
+
+    # The template helper keeps UTC text as a no-JS fallback and exposes machine-readable
+    # UTC for app.js to rewrite into the browser's local timezone.
+    assert str(fmt_time_tag("2026-11-27T07:42:35.534626Z")) == (
+        '<time datetime="2026-11-27T07:42:35Z" data-aw-time '
+        'title="2026-11-27 07:42:35 UTC">2026-11-27 07:42:35 UTC</time>'
+    )
+    assert str(fmt_time_tag(1_764_229_355_534)).startswith(
+        '<time datetime="2025-11-27T07:42:35Z" data-aw-time'
+    )
+    assert str(fmt_time_tag(None)) == "—"
+    assert str(fmt_time_tag(None, "never")) == "never"
+    assert "&lt;img" in str(fmt_time_tag("<img onerror=1>"))
+
+    # Browser-local timezone rendering is wired into the initial load and HTMX swaps.
+    assert "data-aw-time" in app_js
+    assert "Intl.DateTimeFormat" in app_js and "formatToParts" in app_js
+    assert 'hourCycle: "h23"' in app_js
+    assert "htmx:oobAfterSwap" in app_js
+    assert "awLocalized" in app_js
+    for name in ("settings.html", "admin.html", "tasks.html", "routers.html"):
+        assert "fmt_time_tag(" in (TEMPLATES_DIR / name).read_text(encoding="utf-8")
+    assert "fmt_time_tag(" in (TEMPLATES_DIR / "partials/device_card.html").read_text(
+        encoding="utf-8"
+    )
 
     # Scroll control: HTMX boost auto-scroll disabled, app.js preserves same-page scroll
     assert '"scrollIntoViewOnBoost": false' in base_html

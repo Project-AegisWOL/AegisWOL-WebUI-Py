@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from aegiswol_webui.aegis_client.client import MAX_CLIENT_LIST_BYTES, AegisServerClient
-from aegiswol_webui.aegis_client.diagnostics import diagnose_task
+from aegiswol_webui.aegis_client.diagnostics import TaskDiagnosis, diagnose_task
 from aegiswol_webui.aegis_client.validators import (
     normalize_mac,
     validate_broadcast_ipv4,
@@ -96,6 +96,37 @@ def test_four_case_expired_diagnostics() -> None:
     # ACKED physical semantics reminder
     d_ack = diagnose_task({"status": "ACKED", "attempt_count": 1})
     assert d_ack.case_code == "acked_confirmed"
+
+
+def test_late_ack_detail_carries_localizable_time() -> None:
+    """The late-ACK timestamp is a <time> element so app.js rewrites it locally."""
+    from markupsafe import Markup
+
+    def late(value: str, locale: str = "zh-CN") -> TaskDiagnosis:
+        return diagnose_task(
+            {
+                "status": "EXPIRED",
+                "attempt_count": 1,
+                "last_dispatched_at": "2026-11-26T10:00:05Z",
+                "late_ack_at": value,
+                "last_failure_code": None,
+            },
+            locale=locale,
+        )
+
+    d = late("2026-11-26T10:01:02Z")
+    assert isinstance(d.detail, Markup)
+    assert 'datetime="2026-11-26T10:01:02Z" data-aw-time' in d.detail
+    assert "2026-11-26 10:01:02 UTC" in d.detail  # no-JS fallback text
+    assert "data-aw-time" in late("2026-11-26T10:01:02Z", "en-US").detail
+
+    # An unparseable / hostile upstream timestamp is escaped, never emitted as markup.
+    assert "<img" not in late("<img onerror=1>").detail
+    assert "&lt;img" in late("<img onerror=1>").detail
+
+    # Branches with untrusted upstream values stay plain strings (Jinja autoescapes them).
+    d_err = diagnose_task({"status": "PENDING", "poll_error": "<script>alert(1)</script>"})
+    assert isinstance(d_err.detail, str) and not isinstance(d_err.detail, Markup)
 
 
 async def test_aegis_server_client_wake_redirect_block_and_error_translation() -> None:

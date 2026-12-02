@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import datetime
 
+from markupsafe import Markup, escape
+
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "zh-CN": {
         # Navigation & AppBar
@@ -665,22 +667,51 @@ def t(locale: str, key: str, **kwargs: object) -> str:
     return template
 
 
-def fmt_time(value: int | str | None, fallback: str = "—") -> str:
-    """Format an epoch-ms integer or ISO-8601 timestamp string as 'YYYY-MM-DD HH:MM:SS UTC'."""
+def _utc_parts(value: int | str | None) -> tuple[str, str] | None:
+    """Return (ISO-8601 UTC with Z, UTC display text) for a valid timestamp."""
     if value is None or isinstance(value, bool):
-        return fallback
+        return None
     if isinstance(value, int):
         try:
             dt = datetime.datetime.fromtimestamp(value / 1000.0, tz=datetime.UTC)
-            return dt.strftime("%Y-%m-%d %H:%M:%S UTC")
         except (OverflowError, OSError, ValueError):
-            return fallback
-    text = str(value).strip()
-    if not text:
-        return fallback
-    try:
-        dt = datetime.datetime.fromisoformat(text)
+            return None
+    else:
+        text = str(value).strip()
+        if not text:
+            return None
+        try:
+            dt = datetime.datetime.fromisoformat(text)
+        except (ValueError, OverflowError, OSError):
+            return None
         dt = dt.replace(tzinfo=datetime.UTC) if dt.tzinfo is None else dt.astimezone(datetime.UTC)
-        return dt.strftime("%Y-%m-%d %H:%M:%S UTC")
-    except (ValueError, OverflowError, OSError):
-        return text
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ"), dt.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def fmt_time(value: int | str | None, fallback: str = "—") -> str:
+    """Format an epoch-ms integer or ISO-8601 timestamp string as 'YYYY-MM-DD HH:MM:SS UTC'.
+
+    Plain text on purpose: diagnostics and other non-HTML callers embed this in messages.
+    """
+    parts = _utc_parts(value)
+    if parts is not None:
+        return parts[1]
+    if value is None or isinstance(value, (bool, int)):
+        return fallback
+    return str(value).strip() or fallback
+
+
+def fmt_time_tag(value: int | str | None, fallback: str = "—") -> Markup:
+    """Render a <time> carrying machine-readable UTC for browser-side localisation.
+
+    The UTC text stays as content and title so the page remains readable without
+    JavaScript. app.js rewrites the content into the browser's local timezone.
+    """
+    parts = _utc_parts(value)
+    if parts is None:
+        return escape(fmt_time(value, fallback))
+    iso_z, display = parts
+    # Markup.__mod__ escapes every plain-string interpolation; both values are
+    # strftime output, so the tag cannot carry caller-controlled markup.
+    tag = Markup('<time datetime="%s" data-aw-time title="%s">%s</time>')
+    return tag % (iso_z, display, display)

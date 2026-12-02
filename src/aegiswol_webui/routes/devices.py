@@ -31,7 +31,7 @@ from aegiswol_webui.errors import (
     VaultError,
     WebUIError,
 )
-from aegiswol_webui.i18n import fmt_time, t
+from aegiswol_webui.i18n import fmt_time_tag, t
 from aegiswol_webui.state import WebUIState, get_webui_state
 from aegiswol_webui.web_helpers import (
     TEMPLATES,
@@ -344,7 +344,7 @@ async def device_wake(device_id: str, request: Request) -> Response:
         ctx = partial_ctx(request, locale)
         ctx.update(server_id=srv.id, task=task, diag=diagnose_task(task, locale=locale))
         body = TEMPLATES.get_template("partials/task_status.html").render(ctx)
-        woken_ts = html.escape(fmt_time(now_utc_ms()))
+        woken_ts = fmt_time_tag(now_utc_ms())
         oob = f'<span id="last-woken-{html.escape(dev.id)}" class="mono" hx-swap-oob="outerHTML">{woken_ts}</span>'
         return HTMLResponse(body + oob, headers=toast_headers(msg))
     return redirect_with_msg("/", msg=msg)

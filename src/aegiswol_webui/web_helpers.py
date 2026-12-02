@@ -55,13 +55,14 @@ from aegiswol_webui.errors import (
     ValidationError,
     VaultError,
 )
-from aegiswol_webui.i18n import fmt_time, t
+from aegiswol_webui.i18n import fmt_time_tag, t
 from aegiswol_webui.palettes import DEFAULT_PALETTE, PALETTES, PALETTES_BY_ID
 from aegiswol_webui.state import WebUIState, get_webui_state
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 TEMPLATES_DIR = BASE_DIR / "templates"
+DEFAULT_FAVICON_HREF = "/static/default_favicon.svg"
 TEMPLATES = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 PALETTE_SWATCHES = tuple((p.id, p.swatch) for p in PALETTES)
@@ -131,7 +132,13 @@ def build_current_url(request: Request, *, lang: str | None = None) -> str:
 
 
 def resolve_favicon_href(raw_url: str) -> str:
-    """Map the '@name' config syntax to the runtime route that serves data_dir."""
+    """Resolve ui.favicon_url to the href emitted by the base template.
+
+    An empty value falls back to the bundled icon; a configured value always wins.
+    '@name' is mapped to the runtime route that serves data_dir.
+    """
+    if not raw_url.strip():
+        return DEFAULT_FAVICON_HREF
     if raw_url.startswith("@"):
         return f"/brand/icon/{raw_url[1:]}"
     return raw_url
@@ -375,7 +382,7 @@ def partial_ctx(
         "request": request,
         "csrf_token": derive_csrf_token(session.csrf_secret, session.id) if session else "",
         "t": lambda key, **kw: t(locale, key, **kw),
-        "fmt_time": fmt_time,
+        "fmt_time_tag": fmt_time_tag,
         "diagnose": lambda tk: diagnose_task(tk, locale=locale),
     }
 

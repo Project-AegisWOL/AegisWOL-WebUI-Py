@@ -41,7 +41,7 @@
           <td>
             <span class="aw-badge {{ 'aw-badge-ok' if c.online else 'aw-badge-err' }}">{{ t('routers.online') if c.online else t('routers.offline') }}</span>
           </td>
-          <td class="mono">{{ fmt_time(c.last_seen_at) }}</td>
+          <td class="mono">{{ fmt_time_tag(c.last_seen_at) }}</td>
           <td class="mono">{{ c.last_ip or '—' }}</td>
           <td class="mono">{{ c.pending_task_count or 0 }}</td>
           {% if can_manage %}

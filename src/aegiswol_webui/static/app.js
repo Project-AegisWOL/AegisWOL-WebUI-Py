@@ -120,6 +120,61 @@
     });
   }
 
+  /*
+   * Timestamps are rendered server-side as <time data-aw-time datetime="...Z">
+   * with UTC text as a no-JS fallback. Rewrite the content into the browser's
+   * local timezone. The datetime attribute stays UTC, so re-running is safe.
+   */
+  var localTimeFormatter = null;
+  function browserTimeFormatter() {
+    if (localTimeFormatter !== null) return localTimeFormatter;
+    try {
+      localTimeFormatter = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+        hourCycle: "h23"
+      });
+    } catch (_) {
+      localTimeFormatter = false;
+    }
+    return localTimeFormatter;
+  }
+
+  function formatLocalTime(date, formatter) {
+    if (typeof formatter.formatToParts !== "function") return null;
+    var v = {};
+    formatter.formatToParts(date).forEach(function (part) { v[part.type] = part.value; });
+    if (!v.year || !v.month || !v.day || !v.hour || !v.minute || !v.second) return null;
+    var hour = v.hour === "24" ? "00" : v.hour;
+    return v.year + "-" + v.month + "-" + v.day + " " +
+           hour + ":" + v.minute + ":" + v.second;
+  }
+
+  function localizeTimes(root) {
+    var scope = root && root.querySelectorAll ? root : document;
+    var nodes = [];
+    if (scope.matches && scope.matches("time[data-aw-time]")) nodes.push(scope);
+    scope.querySelectorAll("time[data-aw-time]").forEach(function (el) { nodes.push(el); });
+    if (!nodes.length) return;
+    var formatter = browserTimeFormatter();
+    if (!formatter) return;
+    var tz = "";
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (_) {}
+    nodes.forEach(function (el) {
+      if (el.dataset.awLocalized === "1") return;
+      var raw = el.getAttribute("datetime");
+      if (!raw) return;
+      var date = new Date(raw);
+      if (isNaN(date.getTime())) return;
+      var text = formatLocalTime(date, formatter);
+      if (!text) return;
+      var base = el.getAttribute("title") || el.textContent;
+      el.setAttribute("title", tz ? base + " · " + tz : base);
+      el.textContent = text;
+      el.dataset.awLocalized = "1";
+    });
+  }
+
   function resolveDialog(target) {
     if (!target) return null;
     if (typeof target === "string") {
@@ -566,7 +621,14 @@
       window.mdui.mutation(liveTarget);
     }
     syncTextFields(liveTarget);
+    localizeTimes(document);
     flushMainMeta();
+  });
+
+  // hx-swap-oob fragments (e.g. the device card's "last woken" timestamp) are
+  // inserted outside the main swap target, so they need their own pass.
+  document.addEventListener("htmx:oobAfterSwap", function () {
+    localizeTimes(document);
   });
 
   document.addEventListener("htmx:afterSettle", function (evt) {
@@ -598,5 +660,6 @@
     syncBodyFromShell();
     flushMainMeta();
     syncTextFields(document);
+    localizeTimes(document);
   });
 })();

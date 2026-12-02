@@ -125,8 +125,8 @@ def validate_footer_url(raw_url: str) -> str:
 def validate_favicon_url(raw_url: str) -> str:
     """Validate ui.favicon_url.
 
-    An empty value emits no icon link; '@name' refers to a file in server.data_dir; otherwise only root-relative paths or
-    http(s):// URLs are accepted.
+    An empty value falls back to the bundled default icon; '@name' refers to a file in server.data_dir; otherwise only
+    root-relative paths or http(s):// URLs are accepted.
     """
     s = raw_url.strip()
     if s.startswith("@"):

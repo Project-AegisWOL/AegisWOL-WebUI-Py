@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from aegiswol_webui.i18n import fmt_time
+from markupsafe import Markup
+
+from aegiswol_webui.i18n import fmt_time_tag
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,7 +15,7 @@ class TaskDiagnosis:
     case_code: str
     severity: str  # success | info | warning | error
     headline: str
-    detail: str
+    detail: str | Markup
 
 
 def diagnose_task(task: dict[str, Any], *, locale: str = "zh-CN") -> TaskDiagnosis:
@@ -126,16 +128,16 @@ def diagnose_task(task: dict[str, Any], *, locale: str = "zh-CN") -> TaskDiagnos
         )
 
     if attempts >= 1 and late_ack:
-        late_ack_str = fmt_time(late_ack)
+        detail = (
+            Markup("网关已发送唤醒包，但回执于超时后到达（%s）")
+            if zh
+            else Markup("Router transmitted the magic packet, but ACK arrived after expiry (%s).")
+        ) % fmt_time_tag(late_ack)
         return TaskDiagnosis(
             case_code="expired_late_ack",
             severity="warning",
             headline="已超时的成功广播" if zh else "Broadcast Confirmed After Expiry",
-            detail=(
-                f"网关已发送唤醒包，但回执于超时后到达（{late_ack_str}）"
-                if zh
-                else f"Router transmitted the magic packet, but ACK arrived after expiry ({late_ack_str})."
-            ),
+            detail=detail,
         )
 
     return TaskDiagnosis(
