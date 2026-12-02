@@ -46,6 +46,8 @@ from aegiswol_webui.web_helpers import (
 
 router = APIRouter()
 _SAFE_GH_USER_RE = re.compile(r"[^A-Za-z0-9_.-]+")
+_GITHUB_LOGIN_URL = "/login?via=github"
+_GITHUB_REGISTER_URL = "/register?via=github"
 
 
 async def _render_auth_page(
@@ -72,6 +74,7 @@ async def _render_auth_page(
     extra: dict[str, Any] = {
         "mode": mode,
         "allow_local_password": state.config.auth.allow_local_password,
+        "use_github": False,
     }
     if mode == "setup":
         extra["subtitle"] = t(locale, "auth.setup_subtitle")
@@ -81,7 +84,13 @@ async def _render_auth_page(
             "registration_mode", state.config.auth.registration_mode
         )
         extra["registration_mode"] = eff_reg
-        extra["github_enabled"] = state.config.auth.github_oauth.enabled
+        github_enabled = state.config.auth.github_oauth.enabled
+        extra["github_enabled"] = github_enabled
+        extra["github_auth_url"] = _GITHUB_LOGIN_URL if mode == "login" else _GITHUB_REGISTER_URL
+        extra["use_github"] = github_enabled and (
+            not state.config.auth.allow_local_password
+            or (request.method == "GET" and request.query_params.get("via") == "github")
+        )
         if mode == "register":
             extra["min_pw_len"] = state.config.auth.min_password_length
     ctx.update(extra)
@@ -419,18 +428,18 @@ async def github_start(request: Request) -> Response:
                 request, state, scope="register", params=params, locale=locale
             )
         except ValidationError as exc:
-            return redirect_to_auth_page("/register", exc.message)
+            return redirect_to_auth_page(_GITHUB_REGISTER_URL, exc.message)
         if reg_mode == "invite_only":
             invite = (params.get("invite_code") or "").strip()
             if not invite or not await state.repo.peek_invite_code_valid(invite):
-                return redirect_to_auth_page("/register", "Valid invite code required")
+                return redirect_to_auth_page(_GITHUB_REGISTER_URL, "Valid invite code required")
     elif intent == "login":
         try:
             await verify_captcha_scope(
                 request, state, scope="oauth_login", params=params, locale=locale
             )
         except ValidationError as exc:
-            return redirect_to_auth_page("/login", exc.message)
+            return redirect_to_auth_page(_GITHUB_LOGIN_URL, exc.message)
     raw_state = generate_opaque_token(32)
     verifier, challenge = generate_pkce_pair()
     await state.repo.save_oauth_state(
@@ -551,10 +560,14 @@ async def github_callback(request: Request) -> Response:
                 provider_email=profile.email,
                 avatar_url=profile.avatar_url,
             )
-    except ValidationError as exc:
-        return redirect_with_msg("/register", msg=exc.message)
-    except aiosqlite.IntegrityError:
-        return redirect_with_msg("/register", msg="Account could not be created; please retry")
+    except (ValidationError, aiosqlite.IntegrityError) as exc:
+        retry_url = _GITHUB_REGISTER_URL if srec.intent == "register" else "/register"
+        message = (
+            exc.message
+            if isinstance(exc, ValidationError)
+            else "Account could not be created; please retry"
+        )
+        return redirect_with_msg(retry_url, msg=message)
     return await issue_session_and_redirect(
         request,
         state,

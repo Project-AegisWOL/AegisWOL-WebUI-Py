@@ -6,7 +6,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -453,7 +453,11 @@ async def test_webui_captcha_routes_and_admin_live_settings(tmp_path: Path) -> N
                 oauth_params = {"intent": intent, "invite_code": inv}
                 denied = await c.post("/auth/github/login", headers=hx, data=oauth_params)
                 assert denied.status_code == 204
-                assert denied.headers["HX-Redirect"].startswith(f"{path}?msg=")
+                retry = urlsplit(denied.headers["HX-Redirect"])
+                assert retry.path == path
+                retry_params = parse_qs(retry.query)
+                assert retry_params["msg"]
+                assert retry_params["via"] == ["github"]
                 allowed = await c.post(
                     "/auth/github/login",
                     headers=hx,
@@ -503,6 +507,19 @@ async def test_webui_captcha_routes_and_admin_live_settings(tmp_path: Path) -> N
                     data={"csrf_token": derive_csrf_token(bp[0].csrf_secret, bp[0].id)},
                 )
             ).status_code == 403
+
+            c.cookies.clear()
+            for path, scope in (("/login", "login"), ("/login?via=github", "oauth_login")):
+                login_page = await c.get(path)
+                assert login_page.status_code == 200
+                assert login_page.text.count('data-aw-captcha-box="1"') == 1
+                assert f'data-action="{scope}"' in login_page.text
+                assert ('name="password"' in login_page.text) == (scope == "login")
+
+            for path in ("/register", "/register?via=github"):
+                registration_page = await c.get(path)
+                assert registration_page.status_code == 200
+                assert registration_page.text.count('data-aw-captcha-box="1"') == 1
 
             c.cookies.set(SESSION_COOKIE_NAME, admin_ck)
             assert (

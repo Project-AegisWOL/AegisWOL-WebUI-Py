@@ -8,7 +8,11 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 
 from aegiswol_webui.app import create_app
-from aegiswol_webui.auth.sessions import SESSION_COOKIE_NAME, derive_csrf_token
+from aegiswol_webui.auth.sessions import (
+    ANON_CSRF_COOKIE_NAME,
+    SESSION_COOKIE_NAME,
+    derive_csrf_token,
+)
 from aegiswol_webui.config import (
     AppConfig,
     AuthConfig,
@@ -170,8 +174,27 @@ async def test_github_oauth_invite_registration_and_anti_lockout(tmp_path: Path)
             base_url="http://testserver",
             follow_redirects=False,
         ) as client:
-            r_start = await client.get(
-                f"/auth/github/login?intent=register&invite_code={invite_code}"
+            local_page = await client.get("/register")
+            assert local_page.status_code == 200
+            assert local_page.text.count('name="invite_code"') == 1
+            assert 'name="password"' in local_page.text
+            assert 'href="/register?via=github"' in local_page.text
+
+            github_page = await client.get("/register?via=github")
+            assert github_page.status_code == 200
+            assert github_page.text.count('name="invite_code"') == 1
+            assert 'name="password"' not in github_page.text
+            assert '<form method="post" action="/auth/github/login"' in github_page.text
+            anon_csrf = client.cookies.get(ANON_CSRF_COOKIE_NAME)
+            assert anon_csrf
+
+            r_start = await client.post(
+                "/auth/github/login",
+                data={
+                    "intent": "register",
+                    "invite_code": invite_code,
+                    "anon_csrf_token": anon_csrf,
+                },
             )
             assert r_start.status_code == 302
             st_val = parse_qs(urlparse(r_start.headers["location"]).query)["state"][0]
