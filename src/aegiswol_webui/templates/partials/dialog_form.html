@@ -1,0 +1,26 @@
+{% macro dialog(title, dialog_id, transient=false) %}
+<div class="mdui-dialog" id="{{ dialog_id }}" role="dialog" aria-modal="true" aria-labelledby="{{ dialog_id }}-title"{% if transient %} hx-history="false"{% endif %}>
+  <div class="mdui-dialog-title" id="{{ dialog_id }}-title">{{ title }}</div>
+  {{ caller() }}
+</div>
+{% endmacro %}
+
+{% macro dialog_form(dialog_id, title, action, submit_label, target="#main-content", swap=none, values=none, close=none) %}
+{% set form_id = dialog_id ~ '-form' %}
+{% set fields = caller(form_id) %}
+{% call dialog(title, dialog_id) %}
+  <div class="mdui-dialog-content">
+    <form id="{{ form_id }}" method="post" action="{{ action }}"
+      hx-post="{{ action }}" hx-target="{{ target }}"{% if target == "#main-content" %} hx-select="#main-content"{% endif %}
+      hx-swap="{{ swap or ('outerHTML' if target == '#main-content' else 'innerHTML') }}"
+      hx-push-url="false" hx-disabled-elt="#{{ form_id }}-submit"{% if values is not none %} hx-vals='{{ values | tojson }}'{% endif %}{% if close %} data-aw-close-on-success="{{ close }}"{% endif %}>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {{ fields }}
+    </form>
+  </div>
+  <div class="mdui-dialog-actions">
+    <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('devices.cancel_btn') }}</button>
+    <button type="submit" id="{{ form_id }}-submit" form="{{ form_id }}" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple">{{ submit_label }}</button>
+  </div>
+{% endcall %}
+{% endmacro %}

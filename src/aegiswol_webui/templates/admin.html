@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "partials/action_icon.html" import action_icon %}
+{% from "partials/dialog_form.html" import dialog_form with context %}
 {% block content %}
 <h1 class="mdui-typo-headline mdui-m-b-2">{{ t('admin.title') }}</h1>
 
@@ -41,36 +43,6 @@
     </div>
   </div>
 
-  <div class="mdui-card">
-    <div class="mdui-card-primary"><div class="mdui-card-primary-title">{{ t('admin.invite_card') }}</div></div>
-    <div class="mdui-card-content">
-      <form method="post" action="/admin/invites/create" hx-post="/admin/invites/create" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button[type='submit']">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div class="mdui-row">
-          <div class="mdui-col-xs-6">
-            <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
-              <label class="mdui-textfield-label">{{ t('admin.field.max_uses') }}</label>
-              <input class="mdui-textfield-input mono" type="number" name="max_uses" value="1" min="1" max="100">
-            </div>
-          </div>
-          <div class="mdui-col-xs-6">
-            <div class="mdui-textfield mdui-textfield-floating-label mdui-textfield-not-empty">
-              <label class="mdui-textfield-label">{{ t('admin.field.ttl_hours') }}</label>
-              <input class="mdui-textfield-input mono" type="number" name="ttl_hours" value="72" min="1" max="720">
-            </div>
-          </div>
-        </div>
-        <div class="mdui-textfield mdui-textfield-floating-label">
-          <label class="mdui-textfield-label">{{ t('admin.field.note') }}</label>
-          <input class="mdui-textfield-input" type="text" name="note">
-        </div>
-        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple mdui-ripple-white">{{ t('admin.generate_invite') }}</button>
-      </form>
-      {% if registration_mode != 'invite_only' %}
-      <p class="mdui-text-color-theme-secondary mdui-m-t-1" style="font-size:12px">{{ t('admin.invite_mode_hint') }}</p>
-      {% endif %}
-    </div>
-  </div>
 </div>
 
 <div class="mdui-card mdui-m-t-3" x-data="captchaAdmin($el)">
@@ -234,7 +206,7 @@
         hx-select="#main-content"
         hx-swap="outerHTML"
       >
-        {{ t('admin.captcha.reset_btn') }}
+        {{ action_icon('reset', leading=true) }}{{ t('admin.captcha.reset_btn') }}
       </button>
       {% endif %}
     </div>
@@ -273,15 +245,41 @@
         hx-swap="outerHTML"
         class="mdui-btn mdui-ripple mdui-text-color-red"
       >
-        {{ t('admin.footer.reset_btn') }}
+        {{ action_icon('reset', leading=true) }}{{ t('admin.footer.reset_btn') }}
       </button>
       {% endif %}
     </div>
   </form>
 </div>
 
-<h2 class="mdui-typo-title mdui-m-t-4 mdui-m-b-2">{{ t('admin.invites_title') }}</h2>
-<div class="mdui-table-fluid">
+<div class="aw-row-between mdui-m-t-4 mdui-m-b-2">
+  <h2 class="mdui-typo-title aw-m-0">{{ t('admin.invites_title') }}</h2>
+  <button type="button" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple" data-aw-dialog="#dlg-create-invite">
+    {{ action_icon('create', leading=true) }}{{ t('admin.generate_invite') }}
+  </button>
+</div>
+<div id="invite-result" data-aw-dialog-slot></div>
+{% call(form_id) dialog_form('dlg-create-invite', t('admin.generate_invite'), '/admin/invites/create', t('admin.generate_invite'), target='#invite-result') %}
+  <div class="mdui-row">
+    {% for name, value, maximum in [('max_uses', 1, 100), ('ttl_hours', 72, 720)] %}
+    <div class="mdui-col-xs-6">
+      <div class="mdui-textfield">
+        <label class="mdui-textfield-label" for="{{ form_id }}-{{ name }}">{{ t('admin.field.' ~ name) }}</label>
+        <input class="mdui-textfield-input" id="{{ form_id }}-{{ name }}" type="number" name="{{ name }}" value="{{ value }}" min="1" max="{{ maximum }}" required>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="mdui-textfield">
+    <label class="mdui-textfield-label" for="{{ form_id }}-note">{{ t('admin.field.note') }}</label>
+    <input class="mdui-textfield-input" id="{{ form_id }}-note" name="note" maxlength="80">
+  </div>
+  {% if registration_mode != 'invite_only' %}
+  <p class="mdui-typo-caption-opacity mdui-m-b-0">{{ t('admin.invite_mode_hint') }}</p>
+  {% endif %}
+{% endcall %}
+<div class="mdui-table-fluid" id="invite-list" hx-get="/admin" hx-trigger="invitesChanged from:body"
+  hx-select="#invite-list" hx-swap="outerHTML" hx-disinherit="hx-select hx-swap">
   <table class="mdui-table">
     <thead>
       <tr>
@@ -303,9 +301,11 @@
         <td><span class="aw-badge {{ 'aw-badge-err' if inv.revoked else 'aw-badge-ok' }}">{{ t('admin.status.revoked') if inv.revoked else t('admin.status.active') }}</span></td>
         <td>
           {% if not inv.revoked %}
-          <form method="post" action="/admin/invites/{{ inv.id }}/revoke" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" class="aw-m-0">
+          <form method="post" action="/admin/invites/{{ inv.id }}/revoke" hx-post="/admin/invites/{{ inv.id }}/revoke"
+            hx-swap="none" hx-disabled-elt="find button" hx-confirm="{{ t('admin.revoke_invite_confirm') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="mdui-btn mdui-ripple mdui-text-color-red">{{ t('admin.revoke_btn') }}</button>
+            <button type="submit" class="mdui-btn mdui-btn-icon mdui-ripple mdui-text-color-red"
+              title="{{ t('admin.revoke_btn') }}" aria-label="{{ t('admin.revoke_btn') }}">{{ action_icon('delete') }}</button>
           </form>
           {% else %}—{% endif %}
         </td>

@@ -2,14 +2,9 @@
 (function () {
   "use strict";
 
-  var DIALOG_FALLBACK_MS = 340;
   var activeDialog = null;
   var dialogOverlay = null;
   var closeTimer = null;
-  var closeFinishFn = null;
-  var resizeRaf = null;
-  var resizeHandler = null;
-  var keydownHandler = null;
   var pendingScroll = null;
   var pageRequestId = 0;
 
@@ -133,75 +128,6 @@
     return target instanceof Element ? target : null;
   }
 
-  function unbindDialogWindowListeners() {
-    if (resizeHandler) {
-      window.removeEventListener("resize", resizeHandler);
-      resizeHandler = null;
-    }
-    if (resizeRaf) {
-      window.cancelAnimationFrame(resizeRaf);
-      resizeRaf = null;
-    }
-    if (keydownHandler) {
-      document.removeEventListener("keydown", keydownHandler);
-      keydownHandler = null;
-    }
-  }
-
-  function clearPendingClose() {
-    if (closeTimer) {
-      window.clearTimeout(closeTimer);
-      closeTimer = null;
-    }
-    if (closeFinishFn && closeFinishFn.el && closeFinishFn.onEnd) {
-      closeFinishFn.el.removeEventListener("transitionend", closeFinishFn.onEnd);
-    }
-    closeFinishFn = null;
-  }
-
-  function resetDialogInlineStyles(el) {
-    if (!el) return;
-    el.style.display = "none";
-    el.style.top = "";
-    el.style.height = "";
-    var content = el.querySelector(":scope > .mdui-dialog-content");
-    if (content) content.style.height = "";
-  }
-
-  function readjustDialog(el) {
-    if (!el || el.style.display === "none") return;
-    var title = el.querySelector(":scope > .mdui-dialog-title");
-    var content = el.querySelector(":scope > .mdui-dialog-content");
-    var actions = el.querySelector(":scope > .mdui-dialog-actions");
-    el.style.height = "";
-    if (content) content.style.height = "";
-    var h = el.offsetHeight;
-    var top = Math.max(16, Math.round((window.innerHeight - h) / 2));
-    el.style.top = top + "px";
-    el.style.height = h + "px";
-    if (content) {
-      var titleH = title ? title.offsetHeight : 0;
-      var actionsH = actions ? actions.offsetHeight : 0;
-      content.style.height = Math.max(0, h - titleH - actionsH) + "px";
-    }
-  }
-
-  function ensureDialogOverlay() {
-    if (dialogOverlay && document.body.contains(dialogOverlay)) {
-      return dialogOverlay;
-    }
-    var ov = document.createElement("div");
-    ov.className = "mdui-overlay aw-dialog-overlay";
-    ov.addEventListener("click", function (evt) {
-      if (evt.target === ov && activeDialog) {
-        AwDialog.close(activeDialog);
-      }
-    });
-    document.body.appendChild(ov);
-    dialogOverlay = ov;
-    return ov;
-  }
-
   function unlockBodyScroll() {
     document.body.classList.remove("mdui-locked");
     document.body.style.width = "";
@@ -212,126 +138,66 @@
 
   var AwDialog = {
     isOpen: function () {
-      return Boolean(activeDialog && document.body.contains(activeDialog));
+      return Boolean(activeDialog);
     },
 
     open: function (target) {
       var el = resolveDialog(target);
-      if (!el) return false;
-
-      if (activeDialog && activeDialog !== el) {
-        this.forceCleanup();
-      } else {
-        clearPendingClose();
-      }
+      if (!el || el === activeDialog) return;
+      if (activeDialog) this.forceCleanup();
 
       activeDialog = el;
       document.body.classList.add("mdui-locked");
 
-      var ov = ensureDialogOverlay();
+      var ov = document.createElement("div");
+      ov.className = "mdui-overlay aw-dialog-overlay";
+      ov.addEventListener("click", function () { AwDialog.close(el); });
+      document.body.appendChild(ov);
+      dialogOverlay = ov;
       void ov.offsetHeight;
       ov.classList.add("mdui-overlay-show");
 
-      el.classList.remove("mdui-dialog-open");
-      el.style.display = "block";
+      el.classList.add("aw-dialog-visible");
       syncTextFields(el);
-      readjustDialog(el);
       void el.offsetHeight;
 
       window.requestAnimationFrame(function () {
-        window.requestAnimationFrame(function () {
-          if (activeDialog === el) {
-            el.classList.add("mdui-dialog-open");
-          }
-        });
-      });
-
-      unbindDialogWindowListeners();
-      resizeHandler = function () {
-        if (resizeRaf) return;
-        resizeRaf = window.requestAnimationFrame(function () {
-          resizeRaf = null;
-          if (activeDialog) readjustDialog(activeDialog);
-        });
-      };
-      keydownHandler = function (evt) {
-        if (evt.key === "Escape" && activeDialog) {
-          evt.preventDefault();
-          AwDialog.close(activeDialog);
+        if (activeDialog !== el || closeTimer !== null) return;
+        el.classList.add("mdui-dialog-open");
+        if (el.closest("[data-aw-dialog-slot]")) {
+          el.querySelector('input:not([type="hidden"]), textarea, [data-aw-dialog-close]')
+            ?.focus({ preventScroll: true });
         }
-      };
-      window.addEventListener("resize", resizeHandler);
-      document.addEventListener("keydown", keydownHandler);
-      return true;
+      });
     },
 
-    close: function (target, onClosed) {
-      var el = target ? resolveDialog(target) : activeDialog;
-      if (!el) {
-        if (onClosed) onClosed();
-        return false;
-      }
-
-      clearPendingClose();
-      unbindDialogWindowListeners();
-      if (activeDialog === el) activeDialog = null;
-
-      var wasVisible = el.style.display !== "none" && el.classList.contains("mdui-dialog-open");
+    close: function (el) {
+      if (!el || el !== activeDialog || closeTimer !== null) return;
+      if (el.closest("[data-aw-dialog-slot]") && el.querySelector("form.htmx-request")) return;
       el.classList.remove("mdui-dialog-open");
-      if (dialogOverlay) {
-        dialogOverlay.classList.remove("mdui-overlay-show");
-      }
-
-      var finished = false;
-      function finish() {
-        if (finished) return;
-        finished = true;
-        clearPendingClose();
-        resetDialogInlineStyles(el);
-        if (!activeDialog) {
-          if (dialogOverlay && dialogOverlay.parentNode) {
-            dialogOverlay.parentNode.removeChild(dialogOverlay);
-          }
-          dialogOverlay = null;
-          unlockBodyScroll();
-        }
-        if (onClosed) onClosed();
-      }
-
-      if (!wasVisible) {
-        finish();
-        return true;
-      }
-
-      var onEnd = function (evt) {
-        if (evt.target === el && (evt.propertyName === "opacity" || evt.propertyName === "transform")) {
-          finish();
-        }
-      };
-      closeFinishFn = { el: el, onEnd: onEnd };
-      el.addEventListener("transitionend", onEnd);
-      closeTimer = window.setTimeout(finish, DIALOG_FALLBACK_MS);
-      return true;
+      dialogOverlay.classList.remove("mdui-overlay-show");
+      var duration = parseFloat(getComputedStyle(el).transitionDuration) * 1000;
+      closeTimer = window.setTimeout(AwDialog.forceCleanup, duration);
     },
 
     forceCleanup: function () {
-      clearPendingClose();
-      unbindDialogWindowListeners();
+      window.clearTimeout(closeTimer);
+      closeTimer = null;
+      activeDialog?.classList.remove("aw-dialog-visible", "mdui-dialog-open");
+      if (activeDialog?.closest("[data-aw-dialog-slot]")) activeDialog.remove();
       activeDialog = null;
-      document.querySelectorAll(".mdui-dialog").forEach(function (d) {
-        d.classList.remove("mdui-dialog-open");
-        resetDialogInlineStyles(d);
-      });
-      document.querySelectorAll(".mdui-overlay").forEach(function (ov) {
-        if (ov.parentNode) ov.parentNode.removeChild(ov);
-      });
+      dialogOverlay?.remove();
       dialogOverlay = null;
-      if (window.mdui && window.mdui.$ && window.mdui.$.hideOverlay) {
-        window.mdui.$.hideOverlay(true);
-      }
       unlockBodyScroll();
     }
   };
+
+  document.addEventListener("keydown", function (evt) {
+    if (evt.key === "Escape" && activeDialog) {
+      evt.preventDefault();
+      AwDialog.close(activeDialog);
+    }
+  });
 
   function closeMobileDrawer() {
     if (window.innerWidth >= 1024) return;
@@ -517,15 +383,6 @@
           this.$nextTick(function () {
             AwDialog.open("dlg-edit-device");
           });
-        },
-        closeOnSuccess: function (dialogId, formEl, evt) {
-          var d = evt && evt.detail;
-          if (!d || !d.successful || (d.xhr && d.xhr.getResponseHeader("X-AW-Error"))) return;
-          if (formEl) {
-            formEl.reset();
-            syncTextFields(formEl);
-          }
-          AwDialog.close(dialogId);
         }
       };
     });
@@ -573,13 +430,6 @@
     var bar = document.getElementById("aw-progress");
     if (bar) bar.classList.toggle("htmx-request", inFlightRequests.size > 0);
   }
-  function releaseInFlight(evt) {
-    var xhr = evt && evt.detail && evt.detail.xhr;
-    if (xhr && inFlightRequests.delete(xhr)) {
-      renderLoadingBar();
-    }
-  }
-
   document.addEventListener("htmx:configRequest", function (evt) {
     var link = evt.detail.elt;
     if (link.id === "aw-lang-switch") {
@@ -613,13 +463,12 @@
     if (xhr && !isBackgroundRequest(evt)) {
       inFlightRequests.add(xhr);
       renderLoadingBar();
+      xhr.addEventListener("loadend", function () {
+        if (inFlightRequests.delete(xhr)) renderLoadingBar();
+      }, { once: true });
     }
   });
-  ["htmx:afterRequest", "htmx:abort", "htmx:timeout"].forEach(function (name) {
-    document.addEventListener(name, releaseInFlight);
-  });
   document.addEventListener("htmx:sendError", function (evt) {
-    releaseInFlight(evt);
     if (!isBackgroundRequest(evt)) {
       showToast(isZh() ? "网络请求失败，请检查连接后重试" : "Network request failed. Please try again.");
     }
@@ -656,6 +505,10 @@
       }
     }
     var tgt = evt.detail && evt.detail.target;
+    if (tgt && evt.detail.shouldSwap && tgt.hasAttribute("data-aw-dialog-slot") &&
+        activeDialog && tgt.contains(activeDialog)) {
+      AwDialog.forceCleanup();
+    }
     if (evt.detail && evt.detail.shouldSwap && tgt && (tgt.id === "main-content" || tgt.id === "app-shell")) {
       var pageCsp = document.querySelector('meta[name="aw-page-csp"]');
       var responseCsp = xhr && xhr.getResponseHeader("Content-Security-Policy");
@@ -677,6 +530,17 @@
         AwDialog.forceCleanup();
       }
     }
+  });
+
+  document.addEventListener("htmx:afterRequest", function (evt) {
+    var form = evt.target;
+    if (!(form instanceof HTMLFormElement) || !form.dataset.awCloseOnSuccess ||
+        !evt.detail.successful || evt.detail.xhr.getResponseHeader("X-AW-Error")) return;
+    if (form.dataset.awCloseOnSuccess === "reset") {
+      form.reset();
+      syncTextFields(form);
+    }
+    AwDialog.close(form.closest(".mdui-dialog"));
   });
 
   document.addEventListener("htmx:afterSwap", function (evt) {
@@ -703,6 +567,13 @@
     }
     syncTextFields(liveTarget);
     flushMainMeta();
+  });
+
+  document.addEventListener("htmx:afterSettle", function (evt) {
+    var slot = evt.detail.target;
+    if (slot?.isConnected && slot.hasAttribute("data-aw-dialog-slot")) {
+      AwDialog.open(slot.querySelector(".mdui-dialog"));
+    }
   });
 
   document.addEventListener("aw-theme-changed", function (evt) {

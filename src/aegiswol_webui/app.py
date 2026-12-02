@@ -33,6 +33,7 @@ from aegiswol_webui.routes import (
     admin_router,
     auth_router,
     devices_router,
+    server_tokens_router,
     servers_router,
     settings_router,
 )
@@ -175,6 +176,7 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(devices_router)
     app.include_router(servers_router)
+    app.include_router(server_tokens_router)
     app.include_router(settings_router)
     app.include_router(admin_router)
 

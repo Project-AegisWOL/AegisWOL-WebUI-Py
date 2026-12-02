@@ -9,6 +9,8 @@ server:
   # Compose overrides this with AEGISWOL_WEBUI_PORT from .env (default 8090).
   # Keep public_base_url and the nginx proxy_pass target in sync when changing it.
   port: 8090
+  # Must exactly match the URL in the browser address bar, including scheme and
+  # port (Origin: scheme://host[:port]). For local dev use http://127.0.0.1:8090.
   public_base_url: "https://wol-ui.example.com"
   # Additional exact origins allowed for CSRF checks (multi-domain deployments).
   # Each entry must be scheme://host[:port]; Host header is never trusted.

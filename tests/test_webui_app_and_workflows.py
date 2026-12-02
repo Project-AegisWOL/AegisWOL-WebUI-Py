@@ -6,7 +6,7 @@ import json
 import os
 import re
 import uuid
-from html import escape
+from html import escape, unescape
 from pathlib import Path
 
 import httpx
@@ -226,11 +226,16 @@ async def test_full_webui_workflow_and_token_isolation(tmp_path: Path) -> None:
             assert len(servers) == 1
             srv = servers[0]
 
-            # Verify write-only rule: plaintext Admin Token is NEVER echoed in /servers HTML
             r_srv_page = await client.get("/servers")
             assert r_srv_page.status_code == 200
             assert raw_admin_token not in r_srv_page.text
-            assert "••••0001" in r_srv_page.text
+            assert "•••• 0001" in r_srv_page.text
+            assert srv.admin_token_hint is not None
+            assert srv.admin_token_hint not in r_srv_page.text
+            assert re.search(
+                r'class="mdui-typo-caption-opacity" title="[^"]+">[0-9a-f]{6}</span>',
+                r_srv_page.text,
+            )
 
             # 6. Test Connection endpoint via HTMX (partial response + HX-Trigger toast)
             r_test = await client.post(
@@ -430,14 +435,17 @@ async def test_router_management_permissions_and_credentials(tmp_path: Path) -> 
     token = generate_opaque_token()
     etag = f'"{uuid.uuid4().hex}"'
     base_url = "https://192.168.1.10/relay"
-    upstream_path = "/relay/api/v1/admin/clients"
+    upstream_path = "/relay/api/v1/superadmin/clients"
+    admin_path = "/relay/api/v1/admin/clients"
+    root_token = generate_opaque_token()
     writes = []
     nodes: dict[str, dict[str, str]] = {}
 
     def upstream(request: httpx.Request) -> httpx.Response:
-        assert request.headers["authorization"] == f"Bearer {token}"
+        is_daily = request.url.path == admin_path
+        assert request.headers["authorization"] == f"Bearer {token if is_daily else root_token}"
         if request.method == "GET":
-            assert request.url.path == upstream_path
+            assert request.url.path in {upstream_path, admin_path}
             return httpx.Response(200, json={"clients": list(nodes.values())})
         writes.append(request.method)
         if request.method == "POST":
@@ -475,6 +483,13 @@ async def test_router_management_permissions_and_credentials(tmp_path: Path) -> 
             )
             sid = str(uuid.uuid4())
             encrypted, kid, hint = state.vault.encrypt_token(token, user_id=user.id, server_id=sid)
+            superadmin = (
+                state.vault.encrypt_token(
+                    root_token, user_id=user.id, server_id=sid, field_name="superadmin_token"
+                )
+                if role == "admin"
+                else (None, None, None)
+            )
             await state.repo.create_server(
                 server_id=sid,
                 user_id=user.id,
@@ -483,6 +498,7 @@ async def test_router_management_permissions_and_credentials(tmp_path: Path) -> 
                 admin_token_enc=encrypted,
                 admin_token_key_id=kid,
                 admin_token_hint=hint,
+                superadmin_credential=superadmin,
             )
             cookie = generate_opaque_token()
             session = await state.repo.create_session(
@@ -523,10 +539,11 @@ async def test_router_management_permissions_and_credentials(tmp_path: Path) -> 
         created = await client.post(f"/routers/{sid}/create", data=form, headers=headers)
         assert created.status_code == 201
         assert created.headers["cache-control"] == "no-store"
+        assert created.headers["hx-trigger-after-swap"] == "routersChanged"
         assert 'hx-history="false"' in created.text
         assert "data-aw-copy-source" in created.text and "Copy configuration" in created.text
         assert f"server_url = {base_url}\nclient_id = gateway\npsk = {psk}" in created.text
-        assert token not in created.text
+        assert token not in created.text and root_token not in created.text
         duplicate = await client.post(f"/routers/{sid}/create", data=form, headers=headers)
         assert duplicate.status_code == 409
         assert "already registered" in duplicate.headers["hx-trigger"]
@@ -570,7 +587,7 @@ async def test_router_management_permissions_and_credentials(tmp_path: Path) -> 
         deleted = await client.delete(
             f"/routers/{sid}/gateway", headers={**headers, "If-Match": etag}
         )
-        assert deleted.status_code == 204 and deleted.headers["hx-redirect"].startswith("/routers")
+        assert deleted.status_code == 204 and "routersChanged" in deleted.headers["hx-trigger"]
         assert "gateway" not in (await client.get("/routers")).text
         assert await state.repo.get_user_device(admin.id, device.id) == device
 
@@ -852,6 +869,8 @@ async def test_bugfix_regressions_xss_filters_polling_import_and_sessions(tmp_pa
                 assert issued.status_code == 201
                 assert issued.headers["cache-control"] == "no-store"
                 assert "location" not in issued.headers and "hx-trigger" not in issued.headers
+                assert issued.headers["hx-trigger-after-swap"] == "invitesChanged"
+                assert 'id="dlg-issued-value"' in issued.text
                 assert 'hx-history="false"' in issued.text
                 assert "data-aw-copy-button" in issued.text
                 match = re.search(
@@ -1322,3 +1341,113 @@ async def test_theme_events_profile_email_footer_and_async_pills(tmp_path: Path)
             assert r_pills.status_code == 200
             assert "home-router-01" in r_pills.text
             assert "aw-status-pill" in r_pills.text
+
+
+async def test_admin_token_issuance_preserves_connection_credentials(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        server=ServerConfig(public_base_url="http://testserver", data_dir=tmp_path / "data"),
+        security=SecurityConfig(vault_key_file=tmp_path / "vault.key", secure_cookies=False),
+        auth=AuthConfig(),
+        egress=EgressConfig(mode="homelab", allow_private_networks=True),
+        ui=UIConfig(),
+        trusted_proxy_networks=(),
+        vault_primary_key_id="v1",
+        vault_keyring={"v1": parse_master_key(generate_vault_key_b64())},
+    )
+    base_url = "https://192.168.1.10"
+    superadmin = generate_opaque_token()
+    existing_token = generate_opaque_token()
+    issued = f"aw-admin-{uuid.uuid4().hex}{uuid.uuid4().hex}"
+    token_id = uuid.uuid4().hex
+    etag = f'"{uuid.uuid4().hex}"'
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == f"Bearer {superadmin}"
+        if request.url.path == "/api/v1/superadmin/clients":
+            return httpx.Response(200, json={"clients": [{"client_id": "lab", "etag": etag}]})
+        if request.url.path == f"/api/v1/superadmin/admin-tokens/{token_id}/rotate":
+            assert request.method == "POST"
+            return httpx.Response(200, json={"token": issued})
+        assert request.url.path == "/api/v1/superadmin/admin-tokens"
+        if request.method == "GET":
+            return httpx.Response(
+                200, json={"admin_tokens": [{"id": token_id, "name": "Lab", "client_ids": ["lab"]}]}
+            )
+        assert request.method == "POST"
+        assert json.loads(request.content) == {
+            "name": "Lab",
+            "client_ids": ["lab"],
+            "client_etags": {"lab": etag},
+        }
+        return httpx.Response(201, json={"token": issued})
+
+    app = create_app(cfg, aegis_transport=httpx.MockTransport(upstream))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as web,
+    ):
+        state = app.state.webui
+        user = await state.repo.create_user(
+            username="operator", display_name="Operator", password_hash=None, role="user"
+        )
+        raw_session = generate_opaque_token()
+        session = await state.repo.create_session(
+            user_id=user.id,
+            raw_token=raw_session,
+            csrf_secret=generate_opaque_token(),
+            ip_address="127.0.0.1",
+            user_agent="test",
+            ttl_hours=1,
+        )
+        web.cookies.set(SESSION_COOKIE_NAME, raw_session)
+        headers = {"X-CSRF-Token": derive_csrf_token(session.csrf_secret, session.id)}
+        connection_form = {"base_url": base_url, "name": "AegisWOL", "tls_verify": "1"}
+        created = await web.post(
+            "/servers/create",
+            data={**connection_form, "admin_token": existing_token, "superadmin_token": superadmin},
+            headers=headers,
+        )
+        assert created.status_code == 303
+        (connection,) = await state.repo.list_user_servers(user.id)
+        path = f"/servers/{connection.id}/admin-tokens"
+        listing = await web.get(path)
+        assert f'hx-get="{path}/create"' in listing.text
+        assert 'id="token-dialog"' in listing.text
+        assert 'name="client_registration"' not in listing.text
+        assert re.search(
+            rf'hx-post="{re.escape(path)}/{token_id}/revoke"[^>]*>\s*'
+            r'<i class="mdui-icon material-icons" aria-hidden="true">delete</i>',
+            listing.text,
+        )
+        hx_headers = {**headers, "HX-Request": "true"}
+        fragment = await web.get(path, headers={**hx_headers, "HX-Target": "token-list"})
+        assert fragment.status_code == 200 and 'id="main-content"' not in fragment.text
+        page = await web.get(f"{path}/create", headers=hx_headers)
+        assert f'value="lab:{etag}"' in unescape(page.text)
+        assert 'id="dlg-token-access"' in page.text
+        invalid = await web.post(f"{path}/create", data={"server_url": base_url}, headers=hx_headers)
+        assert invalid.status_code == 204 and "showToast" in invalid.headers["HX-Trigger"]
+        result = await web.post(
+            f"{path}/create",
+            data={
+                "server_url": base_url,
+                "name": "Lab",
+                "selection": "gateway-etags",
+                "client_registration": f"lab:{etag}",
+            },
+            headers=hx_headers,
+        )
+        rotated = await web.post(
+            f"{path}/{token_id}/rotate", data={"server_url": base_url}, headers=hx_headers
+        )
+        for response in (result, rotated):
+            assert response.status_code == 201 and response.headers["cache-control"] == "no-store"
+            assert response.headers["HX-Trigger-After-Swap"] == "adminTokensChanged"
+            assert 'id="dlg-issued-value"' in response.text and 'hx-history="false"' in response.text
+            assert issued in response.text and "data-aw-copy-button" in response.text
+            assert "<form" not in response.text
+        assert issued not in (await web.get(path)).text
+        assert (await web.post(f"{path}/save", headers=hx_headers)).status_code == 404
+        assert await state.repo.get_user_server(user.id, connection.id) == connection

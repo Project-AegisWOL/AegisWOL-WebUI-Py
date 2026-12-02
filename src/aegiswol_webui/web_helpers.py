@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
@@ -48,7 +48,13 @@ from aegiswol_webui.db.repositories import (
     SessionRecord,
     UserRecord,
 )
-from aegiswol_webui.errors import ConfigError, ForbiddenError, UnauthorizedError, ValidationError
+from aegiswol_webui.errors import (
+    ConfigError,
+    ForbiddenError,
+    UnauthorizedError,
+    ValidationError,
+    VaultError,
+)
 from aegiswol_webui.i18n import fmt_time, t
 from aegiswol_webui.palettes import DEFAULT_PALETTE, PALETTES, PALETTES_BY_ID
 from aegiswol_webui.state import WebUIState, get_webui_state
@@ -85,8 +91,11 @@ def is_htmx(request: Request) -> bool:
     return request.headers.get("hx-request", "").lower() == "true"
 
 
-def toast_headers(message: str) -> dict[str, str]:
-    return {"HX-Trigger": json.dumps({"showToast": {"message": message}}, ensure_ascii=True)}
+def toast_headers(message: str, *, refresh: str | None = None) -> dict[str, str]:
+    events: dict[str, Any] = {"showToast": {"message": message}}
+    if refresh:
+        events[refresh] = {}
+    return {"HX-Trigger": json.dumps(events, ensure_ascii=True)}
 
 
 def redirect_with_msg(url: str, *, msg: str | None = None) -> RedirectResponse:
@@ -146,15 +155,15 @@ async def require_auth(request: Request, state: WebUIState) -> tuple[SessionReco
 
 async def require_csrf_form(
     request: Request, state: WebUIState
-) -> tuple[SessionRecord, UserRecord, FormData | None]:
+) -> tuple[SessionRecord, UserRecord, FormData]:
     sess, user = await require_auth(request, state)
     verify_same_origin(
         request,
         state.config.server.public_base_url,
         allowed_origins=state.config.server.allowed_origins,
     )
-    raw_form = await request.form() if request.method in {"POST", "PUT", "PATCH"} else None
-    form_tok = raw_form.get(CSRF_FORM_FIELD) if raw_form is not None else None
+    raw_form = await request.form() if request.method in {"POST", "PUT", "PATCH"} else FormData()
+    form_tok = raw_form.get(CSRF_FORM_FIELD)
     cand = request.headers.get(CSRF_HEADER_NAME) or (
         str(form_tok) if form_tok is not None else None
     )
@@ -166,8 +175,7 @@ async def require_csrf(
     request: Request, state: WebUIState
 ) -> tuple[SessionRecord, UserRecord, dict[str, str]]:
     sess, user, raw_form = await require_csrf_form(request, state)
-    form = {str(k): str(v) for k, v in raw_form.items()} if raw_form is not None else {}
-    return sess, user, form
+    return sess, user, {str(k): str(v) for k, v in raw_form.items()}
 
 
 async def require_admin_auth(
@@ -194,16 +202,33 @@ async def require_admin_csrf_form(
     sess, user, raw_form = await require_csrf_form(request, state)
     if user.role != "admin":
         raise ForbiddenError("Administrator role required")
-    assert raw_form is not None
     return sess, user, raw_form
 
 
-def decrypt_token(state: WebUIState, user: UserRecord, srv: AegisServerRecord) -> str:
+async def require_managed_server(
+    state: WebUIState, user: UserRecord, server_id: str
+) -> AegisServerRecord:
+    server = await state.repo.get_user_server(user.id, server_id)
+    if server is None:
+        raise HTTPException(status_code=404)
+    if server.superadmin_token_enc is None:
+        raise ForbiddenError("Superadmin Token required")
+    return server
+
+
+def decrypt_token(
+    state: WebUIState, user: UserRecord, srv: AegisServerRecord, *, superadmin: bool = False
+) -> str:
+    credential = srv.superadmin_credential if superadmin else srv.admin_credential
+    encrypted, key_id, _ = credential
+    if encrypted is None or key_id is None:
+        raise VaultError("Superadmin Token required" if superadmin else "Admin Token required")
     return state.vault.decrypt_token(
-        srv.admin_token_enc,
-        key_id=srv.admin_token_key_id,
+        encrypted,
+        key_id=key_id,
         user_id=user.id,
         server_id=srv.id,
+        field_name="superadmin_token" if superadmin else "admin_token",
     )
 
 
@@ -342,10 +367,13 @@ async def dispatch_device_wake(
     return task
 
 
-def partial_ctx(request: Request, locale: str) -> dict[str, Any]:
+def partial_ctx(
+    request: Request, locale: str, *, session: SessionRecord | None = None
+) -> dict[str, Any]:
     """Build lightweight template context for HTMX partial fragments."""
     return {
         "request": request,
+        "csrf_token": derive_csrf_token(session.csrf_secret, session.id) if session else "",
         "t": lambda key, **kw: t(locale, key, **kw),
         "fmt_time": fmt_time,
         "diagnose": lambda tk: diagnose_task(tk, locale=locale),
@@ -373,9 +401,8 @@ async def base_ctx(
         "dark": "mdui-theme-layout-dark",
         "light": "",
     }.get(theme_mode, "mdui-theme-layout-auto")
-    csrf = derive_csrf_token(session.csrf_secret, session.id) if session else ""
     captcha_cfg = await get_captcha(request, state)
-    footer_text, footer_links, _ = await load_effective_footer(state)
+    footer_text, footer_links, footer_source = await load_effective_footer(state)
     target_locale = "en-US" if locale == "zh-CN" else "zh-CN"
 
     def _captcha_enabled_for(scope: str) -> bool:
@@ -403,12 +430,11 @@ async def base_ctx(
         return Markup(rendered)  # noqa: S704
 
     return {
-        "request": request,
+        **partial_ctx(request, locale, session=session),
         "brand_title": state.config.ui.brand_title,
         "favicon_url": resolve_favicon_href(state.config.ui.favicon_url),
         "page_title": page_title,
         "user": user,
-        "csrf_token": csrf,
         "active_nav": active_nav,
         "locale": locale,
         "current_url": build_current_url(request),
@@ -419,44 +445,39 @@ async def base_ctx(
         "theme_mode": theme_mode,
         "mdui_layout_class": layout_cls,
         "flash_msg": flash_msg or request.query_params.get("msg"),
-        "t": lambda key, **kw: t(locale, key, **kw),
-        "fmt_time": fmt_time,
-        "diagnose": lambda tk: diagnose_task(tk, locale=locale),
         "captcha_cfg": captcha_cfg,
         "page_csp": build_csp_header(captcha_cfg),
         "captcha_enabled_for": _captcha_enabled_for,
         "captcha_widget": _captcha_widget,
         "footer_text": footer_text,
         "footer_links": footer_links,
+        "footer_source": footer_source,
     }
 
 
 def issued_value_response(
     request: Request,
-    ctx: dict[str, Any],
     *,
+    locale: str,
+    title: str,
     value: str,
     hint: str,
     copy_label: str,
     rows: int,
-    back_url: str,
-    back_label: str,
+    refresh: str,
 ) -> Response:
-    target_locale = "en-US" if ctx["locale"] == "zh-CN" else "zh-CN"
+    ctx = partial_ctx(request, locale)
     ctx.update(
+        title=title,
         copy_value=value,
         copy_hint=hint,
         copy_label=copy_label,
         copy_rows=rows,
-        back_url=back_url,
-        back_label=back_label,
-        current_url=back_url,
-        lang_switch_url=f"{back_url}?lang={target_locale}",
     )
     return TEMPLATES.TemplateResponse(
         request,
-        "issued_value.html",
+        "partials/issued_value.html",
         ctx,
         status_code=201,
-        headers={"Cache-Control": "no-store"},
+        headers={"Cache-Control": "no-store", "HX-Trigger-After-Swap": refresh},
     )

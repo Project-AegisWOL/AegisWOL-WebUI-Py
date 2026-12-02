@@ -1,0 +1,15 @@
+{% from "partials/action_icon.html" import action_icon %}
+{% macro page_heading(title, back_url, back_label, subtitle=none) %}
+<div class="aw-page-heading">
+  <a class="mdui-btn mdui-btn-icon mdui-ripple" href="{{ back_url }}" aria-label="{{ back_label }}" title="{{ back_label }}"
+    hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="body:replace">
+    {{ action_icon('back') }}
+  </a>
+  <div>
+    <h1 class="mdui-typo-headline aw-m-0" id="page-heading">{{ title }}</h1>
+    {% if subtitle %}
+    <p class="mdui-text-color-theme-secondary mdui-m-t-1 mdui-m-b-0">{{ subtitle }}</p>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}

@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Standalone Python web console for AegisWOL Server. Classic Material Design UI, independent multi-user accounts (local Argon2id passwords + GitHub OAuth2 with PKCE), AEAD-encrypted Admin Token Vault, bookmarked Wake-on-LAN devices, batch group wake, and automated failed task diagnostics.
+Standalone Python web console for AegisWOL Server. Classic Material Design UI, independent multi-user accounts (local Argon2id passwords + GitHub OAuth2 with PKCE), AEAD-encrypted Token storage, bookmarked Wake-on-LAN devices, batch group wake, and automated failed task diagnostics.
 
 ## Requirements
 

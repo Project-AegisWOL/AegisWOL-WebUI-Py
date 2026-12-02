@@ -13,7 +13,7 @@ import aiosqlite
 
 from aegiswol_webui.errors import ConfigError
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def now_utc_ms() -> int:

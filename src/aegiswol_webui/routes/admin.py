@@ -24,7 +24,6 @@ from aegiswol_webui.web_helpers import (
     invalidate_cached_captcha,
     is_htmx,
     issued_value_response,
-    load_effective_footer,
     redirect_with_msg,
     require_admin_auth,
     require_admin_csrf,
@@ -49,7 +48,6 @@ async def admin_page(request: Request) -> Response:
         session=sess,
         active_nav="admin",
     )
-    _, footer_links, footer_source = await load_effective_footer(state)
     ctx.update(
         registration_mode=await state.repo.get_setting(
             "registration_mode", state.config.auth.registration_mode
@@ -57,8 +55,7 @@ async def admin_page(request: Request) -> Response:
         invites=await state.repo.list_invite_codes(),
         all_users=await state.repo.list_users(),
         palette_swatches=PALETTE_SWATCHES,
-        footer_links_text="\n".join(f"{lnk.label} | {lnk.url}" for lnk in footer_links),
-        footer_source=footer_source,
+        footer_links_text="\n".join(f"{link.label} | {link.url}" for link in ctx["footer_links"]),
         captcha_presets={
             k: {
                 **{
@@ -206,7 +203,7 @@ async def admin_reg_mode(request: Request) -> Response:
 @router.post("/admin/invites/create")
 async def admin_invite_create(request: Request) -> Response:
     state = get_webui_state(request)
-    sess, user, form = await require_admin_csrf(request, state)
+    _, user, form = await require_admin_csrf(request, state)
     locale = resolve_locale(request, state.config, user)
     try:
         max_uses = max(1, min(100, int((form.get("max_uses") or "1").strip())))
@@ -214,14 +211,6 @@ async def admin_invite_create(request: Request) -> Response:
     except ValueError as exc:
         raise ValidationError(t(locale, "msg.invalid_number")) from exc
 
-    ctx = await base_ctx(
-        request,
-        state,
-        page_title=t(locale, "admin.invite_created"),
-        user=user,
-        session=sess,
-        active_nav="admin",
-    )
     # Issuing a code leaves the registration policy under its own form.
     raw_code, _ = await state.repo.create_invite_code(
         created_by_user_id=user.id,
@@ -231,13 +220,13 @@ async def admin_invite_create(request: Request) -> Response:
     )
     return issued_value_response(
         request,
-        ctx,
+        locale=locale,
+        title=t(locale, "admin.invite_created"),
         value=raw_code,
         hint=t(locale, "admin.invite_result_hint"),
         copy_label=t(locale, "admin.copy_invite"),
         rows=2,
-        back_url="/admin",
-        back_label=t(locale, "admin.back"),
+        refresh="invitesChanged",
     )
 
 
@@ -246,9 +235,10 @@ async def admin_invite_revoke(invite_id: str, request: Request) -> Response:
     state = get_webui_state(request)
     _, user, _ = await require_admin_csrf(request, state)
     await state.repo.revoke_invite_code(invite_id)
-    return redirect_with_msg(
-        "/admin", msg=t(resolve_locale(request, state.config, user), "msg.invite_revoked")
-    )
+    msg = t(resolve_locale(request, state.config, user), "msg.invite_revoked")
+    if is_htmx(request):
+        return Response(status_code=204, headers=toast_headers(msg, refresh="invitesChanged"))
+    return redirect_with_msg("/admin", msg=msg)
 
 
 @router.post("/admin/users/{target_uid}/toggle-active")

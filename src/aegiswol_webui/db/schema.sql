@@ -85,16 +85,24 @@ CREATE TABLE aegis_servers (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     base_url TEXT NOT NULL,
-    admin_token_enc BLOB NOT NULL,
-    admin_token_key_id TEXT NOT NULL,
-    admin_token_hint TEXT NOT NULL,
+    admin_token_enc BLOB,
+    admin_token_key_id TEXT,
+    admin_token_hint TEXT,
+    superadmin_token_enc BLOB,
+    superadmin_token_key_id TEXT,
+    superadmin_token_hint TEXT,
     default_ttl_seconds INTEGER NOT NULL DEFAULT 60 CHECK (default_ttl_seconds BETWEEN 5 AND 300),
     tls_verify INTEGER NOT NULL DEFAULT 1 CHECK (tls_verify IN (0, 1)),
     is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
     last_health_status TEXT,
     last_checked_at_ms INTEGER,
     created_at_ms INTEGER NOT NULL,
-    updated_at_ms INTEGER NOT NULL
+    updated_at_ms INTEGER NOT NULL,
+    CHECK (admin_token_enc IS NOT NULL OR superadmin_token_enc IS NOT NULL),
+    CHECK ((admin_token_enc IS NULL) = (admin_token_key_id IS NULL)),
+    CHECK ((admin_token_enc IS NULL) = (admin_token_hint IS NULL)),
+    CHECK ((superadmin_token_enc IS NULL) = (superadmin_token_key_id IS NULL)),
+    CHECK ((superadmin_token_enc IS NULL) = (superadmin_token_hint IS NULL))
 );
 
 CREATE INDEX idx_servers_user_id ON aegis_servers (user_id);
@@ -148,5 +156,5 @@ CREATE INDEX idx_history_user_created ON wake_history_cache (user_id, created_at
 
 CREATE INDEX idx_history_server_task ON wake_history_cache (server_id, task_id);
 
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 COMMIT;

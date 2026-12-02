@@ -15,8 +15,11 @@ from typing import Any
 import aiosqlite
 
 from aegiswol_webui.db.connection import now_utc_ms
+from aegiswol_webui.errors import ValidationError
 
 _MAX_USER_AGENT_LENGTH = 8192
+ServerCredential = tuple[bytes | None, str | None, str | None]
+EMPTY_CREDENTIAL: ServerCredential = (None, None, None)
 
 
 def hash_token_sha256(raw_token: str) -> str:
@@ -123,9 +126,12 @@ class AegisServerRecord:
     user_id: str
     name: str
     base_url: str
-    admin_token_enc: bytes
-    admin_token_key_id: str
-    admin_token_hint: str
+    admin_token_enc: bytes | None
+    admin_token_key_id: str | None
+    admin_token_hint: str | None
+    superadmin_token_enc: bytes | None
+    superadmin_token_key_id: str | None
+    superadmin_token_hint: str | None
     default_ttl_seconds: int
     tls_verify: bool
     is_default: bool
@@ -137,10 +143,20 @@ class AegisServerRecord:
     @classmethod
     def from_row(cls, r: aiosqlite.Row) -> AegisServerRecord:
         d = dict(r)
-        d["admin_token_enc"] = bytes(d["admin_token_enc"])
+        for field in ("admin_token_enc", "superadmin_token_enc"):
+            if d[field] is not None:
+                d[field] = bytes(d[field])
         d["tls_verify"] = bool(d["tls_verify"])
         d["is_default"] = bool(d["is_default"])
         return cls(**d)
+
+    @property
+    def admin_credential(self) -> ServerCredential:
+        return self.admin_token_enc, self.admin_token_key_id, self.admin_token_hint
+
+    @property
+    def superadmin_credential(self) -> ServerCredential:
+        return self.superadmin_token_enc, self.superadmin_token_key_id, self.superadmin_token_hint
 
 
 @dataclass(frozen=True, slots=True)
@@ -689,9 +705,10 @@ class Repository:
         user_id: str,
         name: str,
         base_url: str,
-        admin_token_enc: bytes,
-        admin_token_key_id: str,
-        admin_token_hint: str,
+        admin_token_enc: bytes | None = None,
+        admin_token_key_id: str | None = None,
+        admin_token_hint: str | None = None,
+        superadmin_credential: ServerCredential = EMPTY_CREDENTIAL,
         default_ttl_seconds: int = 60,
         tls_verify: bool = True,
         is_default: bool = False,
@@ -705,8 +722,9 @@ class Repository:
                 )
             await self._exec(
                 "INSERT INTO aegis_servers (id, user_id, name, base_url, admin_token_enc, admin_token_key_id, "
-                "admin_token_hint, default_ttl_seconds, tls_verify, is_default, created_at_ms, updated_at_ms) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "admin_token_hint, superadmin_token_enc, superadmin_token_key_id, superadmin_token_hint, "
+                "default_ttl_seconds, tls_verify, is_default, created_at_ms, updated_at_ms) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     server_id,
                     user_id,
@@ -715,6 +733,7 @@ class Repository:
                     admin_token_enc,
                     admin_token_key_id,
                     admin_token_hint,
+                    *superadmin_credential,
                     default_ttl_seconds,
                     int(tls_verify),
                     int(make_def),
@@ -739,60 +758,57 @@ class Repository:
         admin_token_enc: bytes | None = None,
         admin_token_key_id: str | None = None,
         admin_token_hint: str | None = None,
+        superadmin_credential: ServerCredential | None = None,
+        remove_admin_token: bool = False,
+        remove_superadmin_token: bool = False,
     ) -> AegisServerRecord | None:
         now = now_utc_ms()
+        base_url = base_url.rstrip("/")
         async with self.transaction():
-            # Never leave the user with zero default endpoints: device forms and
-            # quick-wake rely on exactly one. Ignore an uncheck of the last one.
             current = await self.get_user_server(user_id, server_id)
-            if current is not None and current.is_default and not is_default:
-                other_default = await self._one(
-                    "SELECT 1 AS ok FROM aegis_servers "
-                    "WHERE user_id = ? AND id != ? AND is_default = 1",
-                    (user_id, server_id),
+            if current is None:
+                return None
+            same_url = base_url == current.base_url
+            admin = EMPTY_CREDENTIAL
+            if admin_token_enc is not None:
+                admin = admin_token_enc, admin_token_key_id, admin_token_hint
+            elif same_url and not remove_admin_token:
+                admin = current.admin_credential
+
+            superadmin = superadmin_credential
+            if superadmin is None:
+                superadmin = (
+                    current.superadmin_credential
+                    if same_url and not remove_superadmin_token
+                    else EMPTY_CREDENTIAL
                 )
-                if other_default is None:
-                    is_default = True
-            if is_default:
+            if admin[0] is None and superadmin[0] is None:
+                raise ValidationError("At least one Token is required for this Server URL")
+
+            if current.is_default or is_default:
+                is_default = True
                 await self._exec(
                     "UPDATE aegis_servers SET is_default = 0 WHERE user_id = ?", (user_id,)
                 )
-            if (
-                admin_token_enc is not None
-                and admin_token_key_id is not None
-                and admin_token_hint is not None
-            ):
-                await self._exec(
-                    "UPDATE aegis_servers SET name=?, base_url=?, default_ttl_seconds=?, tls_verify=?, is_default=?, "
-                    "admin_token_enc=?, admin_token_key_id=?, admin_token_hint=?, updated_at_ms=? WHERE id=? AND user_id=?",
-                    (
-                        name.strip(),
-                        base_url.rstrip("/"),
-                        default_ttl_seconds,
-                        int(tls_verify),
-                        int(is_default),
-                        admin_token_enc,
-                        admin_token_key_id,
-                        admin_token_hint,
-                        now,
-                        server_id,
-                        user_id,
-                    ),
-                )
-            else:
-                await self._exec(
-                    "UPDATE aegis_servers SET name=?, base_url=?, default_ttl_seconds=?, tls_verify=?, is_default=?, updated_at_ms=? WHERE id=? AND user_id=?",
-                    (
-                        name.strip(),
-                        base_url.rstrip("/"),
-                        default_ttl_seconds,
-                        int(tls_verify),
-                        int(is_default),
-                        now,
-                        server_id,
-                        user_id,
-                    ),
-                )
+            await self._exec(
+                """UPDATE aegis_servers SET name=?, base_url=?, default_ttl_seconds=?,
+                tls_verify=?, is_default=?, admin_token_enc=?, admin_token_key_id=?,
+                admin_token_hint=?, superadmin_token_enc=?, superadmin_token_key_id=?,
+                superadmin_token_hint=?, updated_at_ms=?
+                WHERE id=? AND user_id=?""",
+                (
+                    name.strip(),
+                    base_url,
+                    default_ttl_seconds,
+                    int(tls_verify),
+                    int(is_default),
+                    *admin,
+                    *superadmin,
+                    now,
+                    server_id,
+                    user_id,
+                ),
+            )
         return await self.get_user_server(user_id, server_id)
 
     async def update_server_health(self, user_id: str, server_id: str, status_text: str) -> None:

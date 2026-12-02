@@ -89,7 +89,7 @@ async def _cmd_create_invite(
 
 
 async def _cmd_rotate_vault_key(cfg: AppConfig) -> int:
-    """Re-encrypt all stored server Admin Tokens to the current primary vault key."""
+    """Re-encrypt all stored Server credentials to the current primary vault key."""
     db = DatabaseManager(cfg.server.data_dir)
     await db.connect()
     try:
@@ -102,12 +102,21 @@ async def _cmd_rotate_vault_key(cfg: AppConfig) -> int:
         servers = await repo.list_all_servers_for_rotation()
         rotated = 0
         for srv in servers:
-            new_blob, new_kid, new_hint = vault.reencrypt_to_primary(
-                srv.admin_token_enc,
-                old_key_id=srv.admin_token_key_id,
-                user_id=srv.user_id,
-                server_id=srv.id,
-            )
+            credentials = {}
+            for field, credential in (
+                ("admin_token", srv.admin_credential),
+                ("superadmin_token", srv.superadmin_credential),
+            ):
+                blob, key_id, _ = credential
+                if blob is not None and key_id is not None:
+                    credentials[field] = vault.reencrypt_to_primary(
+                        blob,
+                        old_key_id=key_id,
+                        user_id=srv.user_id,
+                        server_id=srv.id,
+                        field_name=field,
+                    )
+            new_blob, new_kid, new_hint = credentials.get("admin_token", (None, None, None))
             await repo.update_server(
                 user_id=srv.user_id,
                 server_id=srv.id,
@@ -119,8 +128,9 @@ async def _cmd_rotate_vault_key(cfg: AppConfig) -> int:
                 admin_token_enc=new_blob,
                 admin_token_key_id=new_kid,
                 admin_token_hint=new_hint,
+                superadmin_credential=credentials.get("superadmin_token"),
             )
-            rotated += 1
+            rotated += len(credentials)
         captcha_rotated = await rotate_captcha_secret_in_db(repo, vault)
         suffix = " + CAPTCHA secret" if captcha_rotated else ""
         print(
@@ -226,7 +236,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_inv.add_argument("--note", default="")
 
     p_rot = sub.add_parser(
-        "rotate-vault-key", help="Re-encrypt all saved Admin Tokens to primary key"
+        "rotate-vault-key", help="Re-encrypt all saved Server credentials to primary key"
     )
     p_rot.add_argument("--config", help="Path to config.yaml (0600)")
 

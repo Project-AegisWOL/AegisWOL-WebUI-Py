@@ -1,3 +1,5 @@
+{% from "partials/action_icon.html" import action_icon %}
+{% set favorite_label = t('devices.remove_favorite' if d.is_favorite else 'devices.add_favorite') %}
 <div class="mdui-card mdui-hoverable" id="card-{{ d.id }}">
   <div class="mdui-card-header">
     <div class="mdui-card-header-avatar aw-avatar-tint aw-icon-center">
@@ -23,7 +25,7 @@
       {% endif %}
     </div>
   </div>
-  <div class="mdui-card-actions">
+  <div class="aw-card-actions-bar">
     <button
       type="button"
       class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white"
@@ -32,35 +34,40 @@
       hx-swap="innerHTML"
       hx-disabled-elt="this"
     >
-      <i class="mdui-icon mdui-icon-left material-icons">flash_on</i>{{ t('devices.wake_btn') }}
+      {{ action_icon('wake', leading=true) }}{{ t('devices.wake_btn') }}
     </button>
+    <div class="aw-card-tools">
     <button
       type="button"
       class="mdui-btn mdui-btn-icon mdui-ripple mdui-text-color-theme-accent"
       hx-post="/devices/{{ d.id }}/favorite"
       hx-target="#card-{{ d.id }}"
       hx-swap="outerHTML"
-      title="{{ t('devices.favorites_only') }}"
+      title="{{ favorite_label }}"
+      aria-label="{{ favorite_label }}"
     >
-      <i class="mdui-icon material-icons">{{ 'star' if d.is_favorite else 'star_border' }}</i>
+      {{ action_icon('favorite' if d.is_favorite else 'unfavorite') }}
     </button>
     <button
       type="button"
       class="mdui-btn mdui-btn-icon mdui-ripple mdui-text-color-theme"
       @click='openEdit({{ devices_json[d.id] | tojson }})'
       title="{{ t('devices.edit') }}"
+      aria-label="{{ t('devices.edit') }}"
     >
-      <i class="mdui-icon material-icons">edit</i>
+      {{ action_icon('edit') }}
     </button>
     <button
       type="button"
-      class="mdui-btn mdui-btn-icon mdui-ripple mdui-float-right mdui-text-color-red"
+      class="mdui-btn mdui-btn-icon mdui-ripple mdui-text-color-red"
       hx-delete="/devices/{{ d.id }}"
       hx-target="#card-{{ d.id }}"
       hx-swap="outerHTML"
       title="{{ t('devices.delete_btn') }}"
+      aria-label="{{ t('devices.delete_btn') }}"
     >
-      <i class="mdui-icon material-icons">delete</i>
+      {{ action_icon('delete') }}
     </button>
+    </div>
   </div>
 </div>

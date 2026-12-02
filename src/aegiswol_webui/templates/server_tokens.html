@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "partials/action_icon.html" import action_icon %}
+{% from "partials/page_heading.html" import page_heading %}
+{% block content %}
+<div class="aw-token-page">
+  <header class="aw-row-between mdui-m-b-3">
+    {{ page_heading(page_title, '/servers', t('servers.title'), srv.name) }}
+    <button type="button" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple"
+      hx-get="{{ token_url }}/create" hx-target="#token-dialog" hx-sync="#token-dialog:drop" hx-disabled-elt="this">
+      {{ action_icon('create', leading=true) }}{{ t('server_tokens.create') }}
+    </button>
+  </header>
+  <div id="token-dialog" data-aw-dialog-slot hx-sync="this:drop"></div>
+  <div id="token-list" hx-get="{{ token_url }}" hx-trigger="adminTokensChanged from:body">
+    {% include "partials/admin_token_list.html" %}
+  </div>
+</div>
+{% endblock %}

@@ -7,13 +7,13 @@ import html
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from aegiswol_webui.aegis_client.client import translate_upstream_error
 from aegiswol_webui.aegis_client.egress import async_validate_and_normalize_server_url
 from aegiswol_webui.aegis_client.validators import validate_client_id, validate_ttl_seconds
-from aegiswol_webui.db.repositories import AegisServerRecord
+from aegiswol_webui.db.repositories import EMPTY_CREDENTIAL, AegisServerRecord, ServerCredential
 from aegiswol_webui.errors import (
     EgressBlockedError,
     UpstreamAegisError,
@@ -21,7 +21,7 @@ from aegiswol_webui.errors import (
     VaultError,
 )
 from aegiswol_webui.i18n import t
-from aegiswol_webui.state import get_webui_state
+from aegiswol_webui.state import WebUIState, get_webui_state
 from aegiswol_webui.web_helpers import (
     TEMPLATES,
     base_ctx,
@@ -29,14 +29,29 @@ from aegiswol_webui.web_helpers import (
     is_htmx,
     issued_value_response,
     redirect_with_msg,
-    require_admin_csrf,
     require_auth,
     require_csrf,
+    require_managed_server,
     resolve_locale,
     toast_headers,
 )
 
 router = APIRouter()
+
+
+def encrypt_server_credential(
+    state: WebUIState, raw: str, user_id: str, server_id: str, *, superadmin: bool = False
+) -> ServerCredential:
+    if not raw:
+        return EMPTY_CREDENTIAL
+    if not 8 <= len(raw) <= 512 or any(not 33 <= ord(char) < 127 for char in raw):
+        raise ValidationError("Invalid Token format")
+    return state.vault.encrypt_token(
+        raw,
+        user_id=user_id,
+        server_id=server_id,
+        field_name="superadmin_token" if superadmin else "admin_token",
+    )
 
 
 @router.get("/servers")
@@ -62,14 +77,16 @@ async def server_create(request: Request) -> Response:
     _, user, form = await require_csrf(request, state)
     locale = resolve_locale(request, state.config, user)
     name = (form.get("name") or "").strip()[:64]
-    raw_tok = (form.get("admin_token") or "").strip()
-    if not name or len(raw_tok) < 8:
-        raise ValidationError("Server name and Admin Token required")
+    admin_token = form.get("admin_token", "").strip()
+    superadmin_token = form.get("superadmin_token", "").strip()
+    if not name or not (admin_token or superadmin_token):
+        raise ValidationError(t(locale, "servers.credentials_required"))
     norm_url = await async_validate_and_normalize_server_url(
         form.get("base_url") or "", state.config.egress
     )
     sid = str(uuid.uuid4())
-    enc, kid, hint = state.vault.encrypt_token(raw_tok, user_id=user.id, server_id=sid)
+    enc, kid, hint = encrypt_server_credential(state, admin_token, user.id, sid)
+    superadmin = encrypt_server_credential(state, superadmin_token, user.id, sid, superadmin=True)
     await state.repo.create_server(
         server_id=sid,
         user_id=user.id,
@@ -78,6 +95,7 @@ async def server_create(request: Request) -> Response:
         admin_token_enc=enc,
         admin_token_key_id=kid,
         admin_token_hint=hint,
+        superadmin_credential=superadmin,
         default_ttl_seconds=validate_ttl_seconds(form.get("default_ttl_seconds"), default=60) or 60,
         tls_verify=form.get("tls_verify") == "1",
         is_default=form.get("is_default") == "1",
@@ -102,14 +120,12 @@ async def server_update(server_id: str, request: Request) -> Response:
         validate_ttl_seconds(form.get("default_ttl_seconds"), default=existing.default_ttl_seconds)
         or 60
     )
-    new_tok = (form.get("admin_token") or "").strip()
-    enc: bytes | None = None
-    kid: str | None = None
-    hint: str | None = None
-    if new_tok:
-        if len(new_tok) < 8:
-            raise ValidationError("Admin Token must be at least 8 characters")
-        enc, kid, hint = state.vault.encrypt_token(new_tok, user_id=user.id, server_id=existing.id)
+    enc, kid, hint = encrypt_server_credential(
+        state, form.get("admin_token", "").strip(), user.id, existing.id
+    )
+    superadmin = encrypt_server_credential(
+        state, form.get("superadmin_token", "").strip(), user.id, existing.id, superadmin=True
+    )
     await state.repo.update_server(
         user_id=user.id,
         server_id=existing.id,
@@ -121,6 +137,9 @@ async def server_update(server_id: str, request: Request) -> Response:
         admin_token_enc=enc,
         admin_token_key_id=kid,
         admin_token_hint=hint,
+        superadmin_credential=superadmin if superadmin[0] is not None else None,
+        remove_admin_token=form.get("remove_admin_token") == "1",
+        remove_superadmin_token=form.get("remove_superadmin_token") == "1",
     )
     return redirect_with_msg("/servers", msg=t(locale, "msg.server_updated", name=name))
 
@@ -133,18 +152,36 @@ async def server_test(server_id: str, request: Request) -> Response:
     srv = await state.repo.get_user_server(user.id, server_id)
     if not srv:
         raise ValidationError("Server not found")
-    res = await state.aegis_client.test_connection(
-        srv.base_url, decrypt_token(state, user, srv), tls_verify=srv.tls_verify, locale=locale
-    )
-    await state.repo.update_server_health(user.id, srv.id, res.message)
+
+    async def test(label: str, *, superadmin: bool) -> tuple[bool, str]:
+        try:
+            res = await state.aegis_client.test_connection(
+                srv.base_url,
+                decrypt_token(state, user, srv, superadmin=superadmin),
+                tls_verify=srv.tls_verify,
+                locale=locale,
+                superadmin=superadmin,
+            )
+        except VaultError:
+            return False, f"{label} · {t(locale, 'routers.token_unavailable')}"
+        return res.ok, f"{label} · {res.message}"
+
+    probes = []
+    if srv.admin_token_enc is not None:
+        probes.append(test("Admin Token", superadmin=False))
+    if srv.superadmin_token_enc is not None:
+        probes.append(test("Superadmin Token", superadmin=True))
+    results = await asyncio.gather(*probes)
+    message = " | ".join(msg for _, msg in results)
+    await state.repo.update_server_health(user.id, srv.id, message)
     if is_htmx(request):
-        cls = "aw-badge-ok" if res.ok else "aw-badge-err"
-        safe_msg = html.escape(res.message)
-        return HTMLResponse(
-            f'<div class="aw-badge {cls} aw-badge-block">{safe_msg}</div>',
-            headers=toast_headers(res.message),
-        )
-    return redirect_with_msg("/servers", msg=res.message)
+        badges = [
+            f'<div class="aw-badge {"aw-badge-ok" if ok else "aw-badge-err"} aw-badge-block">'
+            f"{html.escape(msg)}</div>"
+            for ok, msg in results
+        ]
+        return HTMLResponse("".join(badges), headers=toast_headers(message))
+    return redirect_with_msg("/servers", msg=message)
 
 
 @router.delete("/servers/{server_id}")
@@ -163,7 +200,7 @@ async def server_routers_json(server_id: str, request: Request) -> JSONResponse:
     state = get_webui_state(request)
     _, user = await require_auth(request, state)
     srv = await state.repo.get_user_server(user.id, server_id)
-    if not srv:
+    if not srv or srv.admin_token_enc is None:
         return JSONResponse({"clients": []}, status_code=404)
     try:
         clients = await state.aegis_client.list_clients(
@@ -194,15 +231,23 @@ async def routers_page(request: Request) -> Response:
     e_map: dict[str, str] = {}
 
     async def _fetch_one(srv: AegisServerRecord) -> None:
-        try:
-            r_map[srv.id] = await state.aegis_client.list_clients(
-                srv.base_url,
-                decrypt_token(state, user, srv),
-                tls_verify=srv.tls_verify,
-                locale=locale,
-            )
-        except (UpstreamAegisError, EgressBlockedError, VaultError) as exc:
-            e_map[srv.id] = str(exc)
+        for superadmin, encrypted in (
+            (True, srv.superadmin_token_enc),
+            (False, srv.admin_token_enc),
+        ):
+            if encrypted is None:
+                continue
+            try:
+                r_map[srv.id] = await state.aegis_client.list_clients(
+                    srv.base_url,
+                    decrypt_token(state, user, srv, superadmin=superadmin),
+                    tls_verify=srv.tls_verify,
+                    locale=locale,
+                    superadmin=superadmin,
+                )
+                return
+            except (UpstreamAegisError, EgressBlockedError, VaultError) as exc:
+                e_map.setdefault(srv.id, str(exc))
 
     if servers:
         await asyncio.gather(*(_fetch_one(s) for s in servers))
@@ -262,10 +307,8 @@ def router_mutation_error(
 @router.post("/routers/{server_id}/create")
 async def router_create(server_id: str, request: Request) -> Response:
     state = get_webui_state(request)
-    sess, user, form = await require_admin_csrf(request, state)
-    srv = await state.repo.get_user_server(user.id, server_id)
-    if srv is None:
-        raise HTTPException(status_code=404)
+    _, user, form = await require_csrf(request, state)
+    srv = await require_managed_server(state, user, server_id)
     locale = resolve_locale(request, state.config, user)
     try:
         if form.get("server_url") != srv.base_url:
@@ -274,17 +317,9 @@ async def router_create(server_id: str, request: Request) -> Response:
         description = form.get("description", "")
         if len(description) > 256:
             raise ValidationError()
-        ctx = await base_ctx(
-            request,
-            state,
-            page_title=f"{t(locale, 'routers.credentials')} · {srv.name}",
-            user=user,
-            session=sess,
-            active_nav="routers",
-        )
         psk = await state.aegis_client.create_client(
             srv.base_url,
-            decrypt_token(state, user, srv),
+            decrypt_token(state, user, srv, superadmin=True),
             client_id=cid,
             description=description,
             tls_verify=srv.tls_verify,
@@ -294,23 +329,21 @@ async def router_create(server_id: str, request: Request) -> Response:
         return router_mutation_error(request, locale, exc)
     return issued_value_response(
         request,
-        ctx,
+        locale=locale,
+        title=f"{t(locale, 'routers.credentials')} · {srv.name}",
         value=f"server_url = {srv.base_url}\nclient_id = {cid}\npsk = {psk}",
         hint=t(locale, "routers.credentials_hint"),
         copy_label=t(locale, "routers.copy_configuration"),
         rows=6,
-        back_url="/routers",
-        back_label=t(locale, "routers.back"),
+        refresh="routersChanged",
     )
 
 
 @router.delete("/routers/{server_id}/{client_id}")
 async def router_delete(server_id: str, client_id: str, request: Request) -> Response:
     state = get_webui_state(request)
-    _, user, _ = await require_admin_csrf(request, state)
-    srv = await state.repo.get_user_server(user.id, server_id)
-    if srv is None:
-        raise HTTPException(status_code=404)
+    _, user, _ = await require_csrf(request, state)
+    srv = await require_managed_server(state, user, server_id)
     locale = resolve_locale(request, state.config, user)
     try:
         tags = request.headers.getlist("if-match")
@@ -318,7 +351,7 @@ async def router_delete(server_id: str, client_id: str, request: Request) -> Res
             raise UpstreamAegisError(428, "client_etag_required", "Refresh the client list")
         await state.aegis_client.delete_client(
             srv.base_url,
-            decrypt_token(state, user, srv),
+            decrypt_token(state, user, srv, superadmin=True),
             client_id=client_id,
             etag=tags[0],
             tls_verify=srv.tls_verify,
@@ -326,10 +359,10 @@ async def router_delete(server_id: str, client_id: str, request: Request) -> Res
         )
     except (UpstreamAegisError, EgressBlockedError, ValidationError, VaultError) as exc:
         return router_mutation_error(request, locale, exc)
-    redirect = redirect_with_msg("/routers", msg=t(locale, "routers.deleted", client_id=client_id))
+    msg = t(locale, "routers.deleted", client_id=client_id)
     if is_htmx(request):
-        return Response(status_code=204, headers={"HX-Redirect": redirect.headers["location"]})
-    return redirect
+        return Response(status_code=204, headers=toast_headers(msg, refresh="routersChanged"))
+    return redirect_with_msg("/routers", msg=msg)
 
 
 @router.get("/tasks")
@@ -337,12 +370,14 @@ async def tasks_page(request: Request) -> Response:
     state = get_webui_state(request)
     sess, user = await require_auth(request, state)
     locale = resolve_locale(request, state.config, user)
-    servers = await state.repo.list_user_servers(user.id)
+    servers = [
+        srv
+        for srv in await state.repo.list_user_servers(user.id)
+        if srv.admin_token_enc is not None
+    ]
     sid = request.query_params.get("server_id")
     sel = (
-        (await state.repo.get_user_server(user.id, sid))
-        if sid
-        else (servers[0] if servers else None)
+        next((srv for srv in servers if srv.id == sid), None) if sid else next(iter(servers), None)
     )
     tasks_list: list[dict[str, Any]] = []
     next_cur: str | None = None

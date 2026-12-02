@@ -1,3 +1,4 @@
+{% from "partials/action_icon.html" import action_icon -%}
 <!DOCTYPE html>
 <html lang="{{ locale }}">
 <head>
@@ -91,8 +92,8 @@
             class="aw-toolbar-form"
           >
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="mdui-btn mdui-btn-icon mdui-ripple mdui-ripple-white aw-toolbar-btn" title="{{ t('nav.logout') }}">
-              <i class="mdui-icon material-icons">exit_to_app</i>
+            <button type="submit" class="mdui-btn mdui-btn-icon mdui-ripple mdui-ripple-white aw-toolbar-btn" title="{{ t('nav.logout') }}" aria-label="{{ t('nav.logout') }}">
+              {{ action_icon('sign_out') }}
             </button>
           </form>
           {% endif %}

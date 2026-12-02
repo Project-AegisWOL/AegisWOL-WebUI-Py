@@ -1,0 +1,16 @@
+{% from "partials/dialog_form.html" import dialog %}
+{% from "partials/copy_actions.html" import copy_button, copy_status with context %}
+{% call dialog(title, 'dlg-issued-value', transient=true) %}
+  <div class="mdui-dialog-content" data-aw-copy>
+    <p class="aw-m-0" id="issued-value-hint">{{ copy_hint }}</p>
+    <div class="mdui-textfield">
+      <textarea class="mdui-textfield-input mono aw-issued-value" rows="{{ copy_rows }}" readonly spellcheck="false" dir="ltr"
+        data-aw-copy-source aria-labelledby="dlg-issued-value-title" aria-describedby="issued-value-hint">{{ copy_value }}</textarea>
+    </div>
+    {{ copy_button(copy_label, primary=true) }}
+    {{ copy_status() }}
+  </div>
+  <div class="mdui-dialog-actions">
+    <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('copy.close') }}</button>
+  </div>
+{% endcall %}

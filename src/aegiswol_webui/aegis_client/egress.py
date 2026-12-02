@@ -105,7 +105,7 @@ def validate_and_normalize_server_url_detailed(
         raise EgressBlockedError("Server URL scheme must be https:// (or http:// when enabled)")
     if scheme == "http" and not cfg.allow_insecure_http:
         raise EgressBlockedError(
-            "Plain HTTP is disabled by security policy; use https:// (required by AegisWOL Server Admin API)"
+            "Plain HTTP is disabled by security policy; use https://"
         )
     if parsed.username or parsed.password:
         raise EgressBlockedError("Server URL must not contain embedded credentials")

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "partials/copy_actions.html" import copy_actions with context %}
+{% from "partials/action_icon.html" import action_icon %}
+{% from "partials/copy_actions.html" import copy_button, copy_status with context %}
 {% block content %}
 <h1 class="mdui-typo-headline mdui-m-b-2">{{ t('settings.title') }}</h1>
 <div class="aw-card-grid-3">
@@ -92,7 +93,9 @@
         <div class="mdui-textfield">
           <textarea class="mdui-textfield-input mono" rows="4" name="json_payload" required placeholder='{"devices": [...]}'></textarea>
         </div>
-        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('devices.import_json') }}</button>
+        <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">
+          {{ action_icon('import', leading=true) }}{{ t('devices.import_json') }}
+        </button>
       </form>
     </div>
   </div>
@@ -102,7 +105,9 @@
   <h2 class="mdui-typo-title aw-m-0">{{ t('settings.sessions_title') }}</h2>
   <form method="post" action="/settings/sessions/revoke-others" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" class="aw-m-0">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple">{{ t('settings.revoke_other_sessions') }}</button>
+    <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple">
+      {{ action_icon('sign_out', leading=true) }}{{ t('settings.revoke_other_sessions') }}
+    </button>
   </form>
 </div>
 <div class="mdui-table-fluid">
@@ -128,7 +133,8 @@
               <span class="aw-session-agent-preview mdui-text-color-theme-secondary" aria-hidden="true">{{ s.user_agent | truncate(81, true, '…', 0) }}</span>
             </summary>
             <div class="aw-session-agent-value mono" data-aw-copy-source>{{ s.user_agent }}</div>
-            {{ copy_actions(t('settings.copy_ua')) }}
+            <div class="mdui-m-t-1">{{ copy_button(t('settings.copy_ua')) }}</div>
+            {{ copy_status() }}
           </details>
           {% else %}
           <span class="mdui-text-color-theme-secondary">{{ t('settings.missing_ua') }}</span>
@@ -140,7 +146,7 @@
         </td>
         <td role="cell">
           <button type="button" class="mdui-btn mdui-ripple mdui-text-color-red" hx-post="/settings/sessions/{{ s.id }}/revoke" hx-target="#sess-{{ s.id }}" hx-swap="outerHTML">
-            {{ t('settings.revoke_btn') }}
+            {{ action_icon('sign_out', leading=true) }}{{ t('settings.revoke_btn') }}
           </button>
         </td>
       </tr>

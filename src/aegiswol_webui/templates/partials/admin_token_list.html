@@ -1,0 +1,36 @@
+{% from "partials/action_icon.html" import action_icon %}
+{% if tokens %}
+  <ul class="mdui-list aw-token-list" role="list">
+    {% for token in tokens %}
+    {% set action_url = token_url ~ '/' ~ token.id %}
+    <li class="aw-token-entry">
+      <h2 class="mdui-typo-subheading aw-m-0">{{ token.name }}</h2>
+      <p class="aw-token-grants mdui-text-color-theme-secondary aw-m-0">
+        {% if token.client_ids %}
+        <span class="mono" title="{{ t('server_tokens.allowed_gateways') }}">{{ token.client_ids | join(', ') }}</span>
+        {% else %}
+        {{ t('server_tokens.no_access') }}
+        {% endif %}
+      </p>
+      <form class="aw-row-gap" hx-target="#token-dialog" hx-sync="#token-dialog:drop">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="server_url" value="{{ srv.base_url }}">
+        <button type="button" class="mdui-btn mdui-btn-icon mdui-ripple" title="{{ t('server_tokens.edit') }}" aria-label="{{ t('server_tokens.edit') }}"
+          hx-get="{{ action_url }}/clients" hx-disabled-elt="this">
+          {{ action_icon('edit') }}
+        </button>
+        <button type="button" class="mdui-btn mdui-btn-icon mdui-ripple" title="{{ t('server_tokens.rotate') }}" aria-label="{{ t('server_tokens.rotate') }}"
+          hx-post="{{ action_url }}/rotate" hx-confirm="{{ t('server_tokens.rotate_confirm', name=token.name) }}" hx-disabled-elt="this">
+          {{ action_icon('rotate') }}
+        </button>
+        <button type="button" class="mdui-btn mdui-btn-icon mdui-ripple mdui-text-color-red" title="{{ t('server_tokens.revoke') }}" aria-label="{{ t('server_tokens.revoke') }}"
+          hx-post="{{ action_url }}/revoke" hx-confirm="{{ t('server_tokens.revoke_confirm', name=token.name) }}" hx-disabled-elt="this">
+          {{ action_icon('delete') }}
+        </button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="mdui-text-color-theme-secondary">{{ t('server_tokens.empty') }}</p>
+{% endif %}

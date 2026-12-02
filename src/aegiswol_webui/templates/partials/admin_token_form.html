@@ -1,0 +1,29 @@
+{% from "partials/dialog_form.html" import dialog_form with context %}
+{% call(form_id) dialog_form('dlg-token-access', title, action, submit_label, target='#token-dialog') %}
+<input type="hidden" name="server_url" value="{{ srv.base_url }}">
+<input type="hidden" name="selection" value="gateway-etags">
+{% if not editing %}
+<div class="mdui-textfield mdui-p-t-0 mdui-m-b-2">
+  <label class="mdui-textfield-label" for="{{ form_id }}-name">{{ t('server_tokens.name') }}</label>
+  <input class="mdui-textfield-input" id="{{ form_id }}-name" name="name" maxlength="64" required>
+</div>
+{% endif %}
+<fieldset class="aw-token-gateways">
+  <legend class="mdui-typo-subheading mdui-p-x-0 mdui-m-b-1">{{ t('server_tokens.allowed_gateways') }}</legend>
+  {% for client in clients %}
+  <label class="mdui-checkbox aw-gateway-option">
+    <input type="checkbox" name="client_registration" value="{{ client.client_id }}:{{ client.etag }}"{% if editing and client.client_id in editing.client_ids %} checked{% endif %}>
+    <i class="mdui-checkbox-icon" aria-hidden="true"></i>
+    <span class="mono">{{ client.client_id }}</span>
+    {% if client.description %}
+    <span class="mdui-list-item-text">{{ client.description }}</span>
+    {% endif %}
+  </label>
+  {% else %}
+  <p class="mdui-text-color-theme-secondary mdui-m-t-0 mdui-m-b-1">{{ t('routers.empty') }}</p>
+  <a class="mdui-btn mdui-ripple" href="/routers" hx-boost="true" hx-target="#main-content" hx-select="#main-content" hx-swap="outerHTML" hx-sync="body:replace">
+    <i class="mdui-icon mdui-icon-left material-icons" aria-hidden="true">router</i>{{ t('server_tokens.register_first') }}
+  </a>
+  {% endfor %}
+</fieldset>
+{% endcall %}

@@ -14,6 +14,7 @@ from aegiswol_webui.aegis_client.egress import async_validate_and_normalize_serv
 from aegiswol_webui.aegis_client.pinned_transport import PinnedAsyncTransport
 from aegiswol_webui.aegis_client.validators import (
     CLIENT_ID_RE,
+    TASK_ID_RE,
     generate_idempotency_key,
     normalize_mac,
     validate_broadcast_ipv4,
@@ -28,6 +29,7 @@ from aegiswol_webui.errors import EgressBlockedError, UpstreamAegisError
 MAX_UPSTREAM_RESPONSE_BYTES = 1024 * 1024  # 1 MiB
 # The Server supports 8,192 clients with descriptions up to 256 characters.
 MAX_CLIENT_LIST_BYTES = 16 * MAX_UPSTREAM_RESPONSE_BYTES
+ADMIN_TOKEN_RE = re.compile(r"aw-admin-[0-9a-f]{64}")
 CLIENT_ETAG = re.compile(r'"[0-9a-f]{32}"')
 
 
@@ -39,16 +41,18 @@ async def read_admin_response(
     *,
     headers: dict[str, str],
     body: dict[str, Any] | None = None,
+    superadmin: bool = False,
 ) -> httpx.Response:
+    api = "superadmin" if superadmin else "admin"
     async with client.stream(
         method,
-        f"{base_url}/api/v1/admin{path}",
+        f"{base_url}/api/v1/{api}{path}",
         headers={**headers, "Accept-Encoding": "identity"},
         json=body,
     ) as resp:
         limit = (
             MAX_CLIENT_LIST_BYTES
-            if method == "GET" and path == "/clients" and resp.status_code == 200
+            if method == "GET" and path in {"/clients", "/admin-tokens"} and resp.status_code == 200
             else MAX_UPSTREAM_RESPONSE_BYTES
         )
         if resp.headers.get("content-encoding", "identity").lower() != "identity":
@@ -86,9 +90,9 @@ def translate_upstream_error(
     zh = locale != "en-US"
     if status_code == 401 or code == "unauthorized":
         return (
-            "Admin Token 认证失败（401 Unauthorized），请检查或更新该服务器的 Admin Token。"
+            "凭据认证失败（401 Unauthorized），请检查或更新对应的 Token。"
             if zh
-            else "Admin Token authentication failed (401 Unauthorized). Please verify or update your token."
+            else "Token authentication failed (401 Unauthorized). Please verify or update the token."
         )
     if status_code == 403 or code == "https_required":
         return (
@@ -98,15 +102,21 @@ def translate_upstream_error(
         )
     if status_code == 404 and code == "client_not_found":
         return (
-            "目标路由器 client_id 未在该 AegisWOL Server 注册（404 client_not_found）。"
+            "找不到目标网关，或当前 Token 未获授权（404 client_not_found）。"
             if zh
-            else "Target router client_id is not registered on this AegisWOL Server (404 client_not_found)."
+            else "Gateway unavailable for this token (404 client_not_found)."
         )
     if status_code == 404 and code == "task_not_found":
         return (
             "未找到该唤醒任务，可能已超过服务端保留期被清理（404 task_not_found）。"
             if zh
             else "Wake task not found; it may have passed server retention (404 task_not_found)."
+        )
+    if status_code == 412 and code == "client_changed":
+        return (
+            "选中的网关注册已变更，请查看最新列表并重新选择。"
+            if zh
+            else "A selected gateway registration has changed. Review the current gateways and select again."
         )
     if status_code == 409 and code == "idempotency_conflict":
         return (
@@ -135,7 +145,7 @@ def translate_upstream_error(
 
 
 class AegisServerClient:
-    """Async HTTP client talking strictly to AegisWOL Server's public Admin & Health APIs."""
+    """Async HTTP client talking strictly to AegisWOL Server's management and health APIs."""
 
     def __init__(
         self,
@@ -246,8 +256,9 @@ class AegisServerClient:
         *,
         tls_verify: bool = True,
         locale: str = "zh-CN",
+        superadmin: bool = False,
     ) -> ConnectionTestResult:
-        """Probe /healthz, /readyz, and /api/v1/admin/clients on the target AegisWOL Server.
+        """Probe /healthz, /readyz, and the appropriate gateway list.
 
         The reference reverse proxy deliberately does not expose /readyz publicly, so a
         403/404 there is treated as "not exposed" rather than a readiness failure when
@@ -291,6 +302,7 @@ class AegisServerClient:
                     norm_url,
                     "/clients",
                     headers=self._admin_headers(admin_token),
+                    superadmin=superadmin,
                 )
                 data = self._parse_json_or_raise(c_resp, locale=locale)
             except httpx.HTTPError as exc:
@@ -353,9 +365,9 @@ class AegisServerClient:
                     if not good
                 ]
                 msg = (
-                    f"Admin API 认证成功，但健康检查未通过：{', '.join(failed)}；已发现 {total} 台路由器"
+                    f"Token 认证成功，但健康检查未通过：{', '.join(failed)}；已发现 {total} 台路由器"
                     if zh
-                    else f"Admin API authenticated, but health probes failed: {', '.join(failed)}; {total} routers discovered"
+                    else f"Token authenticated, but health probes failed: {', '.join(failed)}; {total} routers discovered"
                 )
             return ConnectionTestResult(
                 ok=ok,
@@ -380,6 +392,7 @@ class AegisServerClient:
         body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         timeout_seconds: float | None = None,
+        superadmin: bool = False,
     ) -> httpx.Response:
         (
             norm_url,
@@ -400,6 +413,7 @@ class AegisServerClient:
                     path,
                     headers=self._admin_headers(admin_token, extra=headers),
                     body=body,
+                    superadmin=superadmin,
                 )
             except httpx.HTTPError as exc:
                 raise UpstreamAegisError(502, "network_error", f"Network error: {exc}") from exc
@@ -412,6 +426,7 @@ class AegisServerClient:
         tls_verify: bool = True,
         locale: str = "zh-CN",
         timeout_seconds: float | None = None,
+        superadmin: bool = False,
     ) -> list[dict[str, Any]]:
         resp = await self._request_admin(
             "GET",
@@ -420,6 +435,7 @@ class AegisServerClient:
             admin_token,
             tls_verify=tls_verify,
             timeout_seconds=timeout_seconds,
+            superadmin=superadmin,
         )
         raw = self._parse_json_or_raise(resp, locale=locale).get("clients")
         if not isinstance(raw, list):
@@ -455,6 +471,7 @@ class AegisServerClient:
             admin_token,
             tls_verify=tls_verify,
             body={"client_id": cid, "description": description},
+            superadmin=True,
         )
         data = self._parse_json_or_raise(resp, locale=locale)
         psk = data.get("psk")
@@ -493,6 +510,105 @@ class AegisServerClient:
             admin_token,
             tls_verify=tls_verify,
             headers={"If-Match": etag},
+            superadmin=True,
+        )
+        if resp.status_code != 204:
+            self._parse_json_or_raise(resp, locale=locale)
+            raise UpstreamAegisError(502, "unexpected_response", "Expected HTTP 204")
+
+    async def list_admin_tokens(
+        self, base_url: str, token: str, *, tls_verify: bool, locale: str
+    ) -> list[dict[str, Any]]:
+        resp = await self._request_admin(
+            "GET", "/admin-tokens", base_url, token, tls_verify=tls_verify, superadmin=True
+        )
+        raw = self._parse_json_or_raise(resp, locale=locale).get("admin_tokens")
+        if not isinstance(raw, list):
+            raise UpstreamAegisError(502, "invalid_token_list", "Invalid Admin Token list")
+        tokens = []
+        for entry in raw:
+            if not isinstance(entry, dict):
+                raise UpstreamAegisError(502, "invalid_token_list", "Invalid Admin Token list")
+            identifier, name, client_ids = (
+                entry.get("id"),
+                entry.get("name"),
+                entry.get("client_ids"),
+            )
+            if (
+                not isinstance(identifier, str)
+                or not TASK_ID_RE.fullmatch(identifier)
+                or not isinstance(name, str)
+                or not isinstance(client_ids, list)
+                or not all(
+                    isinstance(cid, str) and CLIENT_ID_RE.fullmatch(cid) for cid in client_ids
+                )
+            ):
+                raise UpstreamAegisError(502, "invalid_token_list", "Invalid Admin Token list")
+            tokens.append({"id": identifier, "name": name, "client_ids": client_ids})
+        return tokens
+
+    async def issue_admin_token(
+        self,
+        base_url: str,
+        superadmin_token: str,
+        *,
+        tls_verify: bool,
+        locale: str,
+        name: str = "",
+        client_etags: dict[str, str] | None = None,
+        rotate_id: str | None = None,
+    ) -> str:
+        path = "/admin-tokens"
+        if rotate_id is not None:
+            path += f"/{validate_task_id(rotate_id)}/rotate"
+        resp = await self._request_admin(
+            "POST",
+            path,
+            base_url,
+            superadmin_token,
+            tls_verify=tls_verify,
+            body=(
+                {
+                    "name": name,
+                    "client_ids": list(client_etags or {}),
+                    "client_etags": client_etags or {},
+                }
+                if rotate_id is None
+                else None
+            ),
+            superadmin=True,
+        )
+        data = self._parse_json_or_raise(resp, locale=locale)
+        token = data.get("token")
+        if (
+            resp.status_code != (200 if rotate_id else 201)
+            or not isinstance(token, str)
+            or not ADMIN_TOKEN_RE.fullmatch(token)
+        ):
+            raise UpstreamAegisError(502, "invalid_admin_token", "Invalid issued Admin Token")
+        return token
+
+    async def update_admin_token(
+        self,
+        base_url: str,
+        token: str,
+        identifier: str,
+        *,
+        tls_verify: bool,
+        locale: str,
+        client_etags: dict[str, str] | None,
+    ) -> None:
+        path = f"/admin-tokens/{validate_task_id(identifier)}"
+        resp = await self._request_admin(
+            "PUT" if client_etags is not None else "DELETE",
+            f"{path}/clients" if client_etags is not None else path,
+            base_url,
+            token,
+            tls_verify=tls_verify,
+            body={"client_ids": list(client_etags), "client_etags": client_etags}
+            if client_etags is not None
+            else None,
+            superadmin=True,
         )
         if resp.status_code != 204:
             self._parse_json_or_raise(resp, locale=locale)

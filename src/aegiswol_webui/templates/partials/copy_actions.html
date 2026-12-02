@@ -1,9 +1,10 @@
-{% macro copy_actions(label, back_url=none, back_label=none) %}
-<div class="aw-row-gap mdui-m-t-1">
-  <button type="button" class="mdui-btn mdui-ripple{% if back_url %} mdui-btn-raised mdui-color-theme{% endif %}" data-aw-copy-button>{{ label }}</button>
-  {% if back_url %}
-  <a href="{{ back_url }}" class="mdui-btn mdui-ripple">{{ back_label }}</a>
-  {% endif %}
-</div>
+{% from "partials/action_icon.html" import action_icon %}
+{% macro copy_button(label, primary=false) %}
+<button type="button" class="mdui-btn mdui-ripple{% if primary %} mdui-btn-raised mdui-color-theme-accent{% endif %}" data-aw-copy-button>
+  {{ action_icon('copy', leading=true) }}{{ label }}
+</button>
+{% endmacro %}
+
+{% macro copy_status() %}
 <div class="aw-copy-status" role="status" data-aw-copy-status data-aw-copy-success="{{ t('copy.success') }}" data-aw-copy-manual="{{ t('copy.manual') }}"></div>
 {% endmacro %}

@@ -1,0 +1,20 @@
+{% set icons = {
+  'back': 'arrow_back',
+  'copy': 'content_copy',
+  'create': 'add',
+  'delete': 'delete',
+  'edit': 'edit',
+  'export': 'file_download',
+  'favorite': 'star',
+  'import': 'file_upload',
+  'reset': 'restore',
+  'rotate': 'autorenew',
+  'sign_out': 'exit_to_app',
+  'test_connection': 'network_check',
+  'unfavorite': 'star_border',
+  'wake': 'flash_on',
+} %}
+
+{% macro action_icon(action, leading=false) -%}
+<i class="mdui-icon{% if leading %} mdui-icon-left{% endif %} material-icons" aria-hidden="true">{{ icons[action] }}</i>
+{%- endmacro %}

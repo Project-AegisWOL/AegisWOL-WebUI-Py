@@ -87,7 +87,7 @@ async def _fetch_router_pills(
         except (UpstreamAegisError, EgressBlockedError, VaultError):
             return []
 
-    batches = await asyncio.gather(*(_one(s) for s in servers))
+    batches = await asyncio.gather(*(_one(s) for s in servers if s.admin_token_enc is not None))
     return [pill for batch in batches for pill in batch]
 
 
@@ -138,7 +138,7 @@ async def _load_devices_grid_data(
         "devices": devices,
         "devices_json": {d.id: asdict(d) for d in devices},
         "server_map": {s.id: s for s in servers},
-        "servers": servers,
+        "servers": [srv for srv in servers if srv.admin_token_enc is not None],
         "selected_server_id": server_id,
         "selected_group": group_name,
         "favorites_only": favorites_only,
@@ -255,8 +255,8 @@ async def device_create(request: Request) -> Response:
     _, user, form = await require_csrf(request, state)
     locale = resolve_locale(request, state.config, user)
     srv = await state.repo.get_user_server(user.id, (form.get("server_id") or "").strip())
-    if srv is None:
-        raise ValidationError("Server not found")
+    if srv is None or srv.admin_token_enc is None:
+        raise ValidationError("Server with Admin Token required")
     dev = await state.repo.create_device(
         user_id=user.id, server_id=srv.id, **_device_form_fields(form)
     )
@@ -272,8 +272,8 @@ async def device_update(request: Request) -> Response:
     locale = resolve_locale(request, state.config, user)
     dev = await state.repo.get_user_device(user.id, (form.get("device_id") or "").strip())
     srv = await state.repo.get_user_server(user.id, (form.get("server_id") or "").strip())
-    if dev is None or srv is None:
-        raise ValidationError("Device or server not found")
+    if dev is None or srv is None or srv.admin_token_enc is None:
+        raise ValidationError("Device and Server with Admin Token required")
 
     fields = _device_form_fields(form)
     wake_changed = any(
@@ -332,8 +332,8 @@ async def device_wake(device_id: str, request: Request) -> Response:
     locale = resolve_locale(request, state.config, user)
     dev = await state.repo.get_user_device(user.id, device_id)
     srv = await state.repo.get_user_server(user.id, dev.server_id) if dev else None
-    if not dev or not srv:
-        raise ValidationError("Device or server not found")
+    if not dev or not srv or srv.admin_token_enc is None:
+        raise ValidationError("Device and Server with Admin Token required")
     try:
         task = await dispatch_device_wake(state, user, dev, srv, locale=locale)
     except (VaultError, UpstreamAegisError, EgressBlockedError) as exc:
@@ -386,8 +386,8 @@ async def devices_quick_wake(request: Request) -> Response:
     _, user, form = await require_csrf(request, state)
     locale = resolve_locale(request, state.config, user)
     srv = await state.repo.get_user_server(user.id, (form.get("server_id") or "").strip())
-    if not srv:
-        raise ValidationError("Server not found")
+    if not srv or srv.admin_token_enc is None:
+        raise ValidationError("Server with Admin Token required")
     cid, mac = validate_client_id(form.get("client_id", "")), normalize_mac(form.get("mac", ""))
     bcast, port = (
         validate_broadcast_ipv4(form.get("broadcast_ipv4", "255.255.255.255")),
@@ -434,7 +434,7 @@ async def poll_task_widget(server_id: str, task_id: str, request: Request) -> Re
     _, user = await require_auth(request, state)
     locale = resolve_locale(request, state.config, user)
     srv = await state.repo.get_user_server(user.id, server_id)
-    if not srv:
+    if not srv or srv.admin_token_enc is None:
         return Response(status_code=404)
     ctx = partial_ctx(request, locale)
     try:
@@ -509,8 +509,8 @@ async def devices_import(request: Request) -> Response:
     _, user, form = await require_csrf(request, state)
     locale = resolve_locale(request, state.config, user)
     srv = await state.repo.get_user_server(user.id, (form.get("server_id") or "").strip())
-    if not srv:
-        raise ValidationError("Server not found")
+    if not srv or srv.admin_token_enc is None:
+        raise ValidationError("Server with Admin Token required")
     try:
         parsed = json.loads(form.get("json_payload") or "{}")
     except json.JSONDecodeError as exc:

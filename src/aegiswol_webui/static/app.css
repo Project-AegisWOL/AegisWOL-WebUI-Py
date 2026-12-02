@@ -55,7 +55,7 @@ body.aw-palette-indigo {
   --aw-primary: #3f51b5;
   --aw-primary-dark: #303f9f;
   --aw-accent: #5c6bc0;
-  --aw-on-accent: #0d1442;
+  --aw-on-accent: #ffffff;
   --aw-bar-dark: #9fa8da;
   --aw-tint: #e8eaf6;
   --aw-canvas: #f8f9ff;
@@ -317,32 +317,25 @@ body:not(.mdui-theme-layout-dark) {
 }
 
 .mono {
-  font-family: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "Roboto Mono", Consolas, SFMono-Regular, Menlo, "DejaVu Sans Mono",
+    "Droid Sans Mono", "Courier New", "Microsoft YaHei", ui-monospace, monospace;
   font-size: 13px;
 }
 
-.aw-issued-value {
-  max-width: 720px;
+.aw-page-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.aw-token-page {
+  max-width: 860px;
   margin-inline: auto;
-  padding: clamp(16px, 4vw, 24px);
   overflow-wrap: anywhere;
 }
-.aw-issued-value h1 {
-  margin-bottom: 8px;
-}
-.aw-issued-value-field {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--aw-select-border);
-  border-radius: 2px;
-  color: var(--aw-select-fg);
-  background-color: var(--aw-select-opt-bg);
-  font-size: 16px;
-  line-height: 1.5;
+.aw-issued-value.mdui-textfield-input {
+  height: auto;
   overflow-wrap: anywhere;
-  resize: vertical;
 }
 html:not(.aw-copy-enabled) [data-aw-copy-button] {
   display: none;
@@ -353,7 +346,7 @@ html:not(.aw-copy-enabled) [data-aw-copy-button] {
 
 .aw-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 16px;
   align-items: start;
 }
@@ -374,6 +367,51 @@ html:not(.aw-copy-enabled) [data-aw-copy-button] {
   justify-content: space-between;
   padding: 4px 0;
   font-size: 13px;
+}
+
+.aw-server-grid {
+  align-items: stretch;
+}
+.aw-server-grid article {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-wrap: anywhere;
+}
+.aw-server-grid .mdui-card-content {
+  flex: 1;
+}
+.aw-server-grid .mdui-card-header-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.aw-server-grid .aw-meta {
+  gap: 8px;
+}
+.aw-server-grid .aw-meta > :last-child {
+  flex-shrink: 0;
+  max-width: 65%;
+  text-align: end;
+}
+.aw-token-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  column-gap: 8px;
+}
+.aw-server-health > :first-child {
+  margin-top: 8px;
+}
+@media (max-width: 360px) {
+  .aw-server-grid :is(.aw-card-actions-bar, .aw-card-tools) {
+    gap: 0;
+  }
+  .aw-server-grid .aw-card-actions-bar > a {
+    padding-inline: 4px;
+  }
 }
 
 .aw-palette-grid {
@@ -414,6 +452,18 @@ a.mdui-chip {
   transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.28s cubic-bezier(0.4, 0, 0.2, 1) !important;
   will-change: transform, opacity;
 }
+.mdui-dialog.aw-dialog-visible {
+  display: flex;
+  flex-direction: column;
+  inset-block: 0;
+  height: fit-content;
+}
+.aw-dialog-visible > .mdui-dialog-content {
+  min-height: 0;
+}
+.aw-dialog-visible > :is(.mdui-dialog-title, .mdui-dialog-actions) {
+  flex: none;
+}
 
 .mdui-btn.htmx-request,
 a.mdui-chip.htmx-request {
@@ -421,12 +471,14 @@ a.mdui-chip.htmx-request {
 }
 
 .mdui-toolbar .mdui-typo-title {
-  overflow: visible;
-  text-overflow: clip;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mdui-toolbar > .aw-toolbar-actions {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 4px;
   margin: 0 8px 0 0;
@@ -459,6 +511,15 @@ a.mdui-chip.htmx-request {
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+@media (max-width: 360px) {
+  .mdui-toolbar > .mdui-typo-title {
+    margin-left: 8px;
+  }
+  .mdui-toolbar > .aw-toolbar-actions {
+    margin-right: 4px;
+    gap: 0;
+  }
 }
 
 .aw-badge {
@@ -609,10 +670,69 @@ a.mdui-chip.htmx-request {
   padding: 12px 16px;
   border-top: 1px solid var(--aw-divider);
 }
+.aw-card-tools {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
+}
 .aw-card-footnote {
   padding: 8px 16px 12px;
   font-size: 12px;
   opacity: 0.65;
+}
+
+.aw-token-list {
+  margin: 0;
+  padding: 0;
+  border-block: 1px solid var(--aw-divider);
+}
+.aw-token-entry {
+  display: grid;
+  grid-template:
+    "name actions" auto
+    "grants actions" auto / minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 72px;
+  padding: 8px 0 8px 12px;
+}
+.aw-token-entry h2 {
+  grid-area: name;
+}
+.aw-token-entry + .aw-token-entry {
+  border-top: 1px solid var(--aw-divider);
+}
+.aw-token-entry form {
+  grid-area: actions;
+  gap: 4px;
+}
+.aw-token-grants {
+  grid-area: grants;
+}
+@media (max-width: 480px) {
+  .aw-token-entry {
+    grid-template-areas:
+      "name actions"
+      "grants grants";
+  }
+}
+.aw-token-gateways {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mdui-checkbox.aw-gateway-option {
+  display: block;
+  height: auto;
+  min-height: 36px;
+  padding-block: 8px;
+  line-height: 20px;
+  box-sizing: border-box;
+}
+.aw-gateway-option .mdui-list-item-text {
+  display: block;
 }
 
 /* 4. Layout utilities, router error hint & compliant footer */

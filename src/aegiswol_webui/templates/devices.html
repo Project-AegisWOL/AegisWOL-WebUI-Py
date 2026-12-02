@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "partials/action_icon.html" import action_icon %}
+{% from "partials/dialog_form.html" import dialog_form with context %}
 {% macro device_fields(mode) %}
 {% set is_edit = (mode == 'edit') %}
 <div class="mdui-row">
@@ -90,7 +92,7 @@
           {% for g in groups %}<option value="{{ g }}" {% if g == selected_group %}selected{% endif %}>{{ g }}</option>{% endfor %}
         </select>
         <button type="submit" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple mdui-ripple-white">
-          <i class="mdui-icon mdui-icon-left material-icons">flash_on</i>{{ t('devices.batch_wake_group') }}
+          {{ action_icon('wake', leading=true) }}{{ t('devices.batch_wake_group') }}
         </button>
       </form>
       {% endif %}
@@ -101,11 +103,11 @@
         data-aw-dialog="#dlg-quick-wake"
         @click="syncRoutersFromDialog('dlg-quick-wake')"
       >
-        <i class="mdui-icon mdui-icon-left material-icons">flash_on</i>{{ t('devices.quick_wake') }}
+        {{ action_icon('wake', leading=true) }}{{ t('devices.quick_wake') }}
       </button>
       {% endif %}
       <a href="/devices/export.json" hx-boost="false" download class="mdui-btn mdui-ripple">
-        <i class="mdui-icon mdui-icon-left material-icons">file_download</i>{{ t('devices.export_json') }}
+        {{ action_icon('export', leading=true) }}{{ t('devices.export_json') }}
       </a>
     </div>
   </div>
@@ -131,7 +133,7 @@
     </a>
     {% endfor %}
     <a href="/?favorites=1" class="mdui-chip mdui-ripple {% if favorites_only %}mdui-color-theme-accent{% endif %}">
-      <span class="mdui-chip-icon"><i class="mdui-icon material-icons">star</i></span>
+      <span class="mdui-chip-icon">{{ action_icon('favorite') }}</span>
       <span class="mdui-chip-title">{{ t('devices.favorites_only') }}</span>
     </a>
     {% for g in groups %}
@@ -167,8 +169,9 @@
     data-aw-dialog="#dlg-add-device"
     @click="syncRoutersFromDialog('dlg-add-device')"
     title="{{ t('devices.add') }}"
+    aria-label="{{ t('devices.add') }}"
   >
-    <i class="mdui-icon material-icons">add</i>
+    {{ action_icon('create') }}
   </button>
 
   <datalist id="aw-routers-list">
@@ -179,65 +182,16 @@
 
   {% set filter_vals = {"filter_server": selected_server_id or "", "filter_group": selected_group or "", "filter_favorites": "1" if favorites_only else "", "filter_q": search_query} %}
 
-  <div class="mdui-dialog" id="dlg-add-device">
-    <div class="mdui-dialog-title">{{ t('devices.add') }}</div>
-    <div class="mdui-dialog-content">
-      <form
-        id="form-add-device"
-        method="post"
-        action="/devices/create"
-        hx-post="/devices/create"
-        hx-target="#devices-grid"
-        hx-swap="outerHTML"
-        hx-disabled-elt="button[form='form-add-device']"
-        hx-vals='{{ filter_vals | tojson }}'
-        @htmx:after-request="closeOnSuccess('dlg-add-device', $el, $event)"
-      >
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        {{ device_fields('add') }}
-      </form>
-    </div>
-    <div class="mdui-dialog-actions">
-      <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('devices.cancel_btn') }}</button>
-      <button type="submit" form="form-add-device" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('devices.save_btn') }}</button>
-    </div>
-  </div>
+  {% for mode, action in [('add', '/devices/create'), ('edit', '/devices/update')] %}
+  {% call(form_id) dialog_form('dlg-' ~ mode ~ '-device', t('devices.' ~ mode), action, t('devices.save_btn'),
+    target='#devices-grid', swap='outerHTML', values=filter_vals, close='reset') %}
+    {% if mode == 'edit' %}<input type="hidden" name="device_id" :value="edit.id">{% endif %}
+    {{ device_fields(mode) }}
+  {% endcall %}
+  {% endfor %}
 
-  <div class="mdui-dialog" id="dlg-edit-device">
-    <div class="mdui-dialog-title">{{ t('devices.edit') }}</div>
-    <div class="mdui-dialog-content">
-      <form
-        id="form-edit-device"
-        method="post"
-        action="/devices/update"
-        hx-post="/devices/update"
-        hx-target="#devices-grid"
-        hx-swap="outerHTML"
-        hx-disabled-elt="button[form='form-edit-device']"
-        hx-vals='{{ filter_vals | tojson }}'
-        @htmx:after-request="closeOnSuccess('dlg-edit-device', $el, $event)"
-      >
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="device_id" :value="edit.id">
-        {{ device_fields('edit') }}
-      </form>
-    </div>
-    <div class="mdui-dialog-actions">
-      <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('devices.cancel_btn') }}</button>
-      <button type="submit" form="form-edit-device" class="mdui-btn mdui-btn-raised mdui-color-theme mdui-ripple mdui-ripple-white">{{ t('devices.save_btn') }}</button>
-    </div>
-  </div>
-
-  <div class="mdui-dialog" id="dlg-quick-wake">
-    <div class="mdui-dialog-title">{{ t('devices.quick_wake') }}</div>
-    <div class="mdui-dialog-content">
-      <form
-        id="form-quick-wake"
-        hx-post="/devices/quick-wake"
-        hx-swap="none"
-        hx-disabled-elt="button[form='form-quick-wake']"
-        @htmx:after-request="closeOnSuccess('dlg-quick-wake', null, $event)"
-      >
+  {% call(form_id) dialog_form('dlg-quick-wake', t('devices.quick_wake'), '/devices/quick-wake', t('devices.wake_btn'),
+    target='this', swap='none', close='keep') %}
         <div class="aw-field">
           <label class="aw-field-label">{{ t('devices.field.server') }}</label>
           <select name="server_id" class="aw-select" @change="fetchRouters($event.target.value)" required>
@@ -269,13 +223,7 @@
             </div>
           </div>
         </div>
-      </form>
-    </div>
-    <div class="mdui-dialog-actions">
-      <button type="button" class="mdui-btn mdui-ripple" data-aw-dialog-close>{{ t('devices.cancel_btn') }}</button>
-      <button type="submit" form="form-quick-wake" class="mdui-btn mdui-btn-raised mdui-color-theme-accent mdui-ripple mdui-ripple-white">{{ t('devices.wake_btn') }}</button>
-    </div>
-  </div>
+  {% endcall %}
   {% endif %}
 </div>
 {% endblock %}
