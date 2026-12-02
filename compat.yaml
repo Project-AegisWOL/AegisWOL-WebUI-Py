@@ -1,0 +1,9 @@
+# Compatibility contract. Independent of the release version in pyproject.toml:
+# protocol, schema and api_prefix change only when the wire/DB contract changes.
+component: webui
+release: 0.1.0
+protocol: 1
+schema: 2
+api_prefix: /api/v1
+supports:
+  server: ">=1.0.0,<2.0.0"

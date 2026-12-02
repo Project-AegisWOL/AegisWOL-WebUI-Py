@@ -1,4 +1,4 @@
-.PHONY: setup dev test lint typecheck check
+.PHONY: setup dev test lint typecheck check version version-check
 
 PYTHON := .venv/bin/python
 PYTEST := $(PYTHON) -m pytest
@@ -24,3 +24,10 @@ typecheck:
 	$(MYPY) src
 
 check: lint typecheck test
+
+# Usage: make version V=0.2.0
+version:
+	@sh scripts/bump-version.sh $(V)
+
+version-check:
+	@$(PYTHON) scripts/check-version.py

@@ -18,6 +18,7 @@ from aegiswol_webui.auth.captcha import (
     load_effective_captcha_config,
     rotate_captcha_secret_in_db,
 )
+from aegiswol_webui.build_info import version_line
 from aegiswol_webui.config import AppConfig, load_config
 from aegiswol_webui.crypto.passwords import PasswordHasher
 from aegiswol_webui.crypto.vault import TokenVault, generate_vault_key_b64
@@ -200,7 +201,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="aegiswol-webui",
         description="AegisWOL WebUI.Py — Standalone Classic Material Design Web Console",
     )
+    parser.add_argument("--version", action="version", version=version_line())
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("version", help="Show the installed version and build identity")
 
     p_serve = sub.add_parser("serve", help="Run the AegisWOL WebUI.Py HTTP server")
     p_serve.add_argument("--config", help="Path to config.yaml (0600)")
@@ -251,6 +254,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "version":
+        print(version_line())
+        return 0
 
     if args.command == "gen-vault-key":
         print(generate_vault_key_b64())
@@ -325,6 +332,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         except ConfigError as exc:
             print(f"Configuration error: {exc}", file=sys.stderr)
             return 2
+        # Startup banner: always visible, independent of uvicorn's log level.
+        print(version_line(), flush=True)
         app = create_app(cfg)
         uvicorn.run(
             app,

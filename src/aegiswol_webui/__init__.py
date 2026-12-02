@@ -2,4 +2,6 @@
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+from .build_info import __version__, version_info, version_line
+
+__all__ = ["__version__", "version_info", "version_line"]
