@@ -351,9 +351,9 @@ class AegisServerClient:
                 )
             elif ok:
                 msg = (
-                    f"连接成功：服务健康（已跳过未公开的 readyz），已发现 {total} 台路由器（{online} 台在线）"
+                    f"连接成功：服务健康，已发现 {total} 台路由器（{online} 台在线）"
                     if zh
-                    else f"Connected: server healthy (private readyz skipped), {total} routers discovered ({online} online)"
+                    else f"Connected: server healthy, {total} routers discovered ({online} online)"
                 )
             else:
                 failed = [

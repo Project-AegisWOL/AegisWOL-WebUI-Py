@@ -240,7 +240,7 @@ async def test_connection_treats_proxy_hidden_readyz_as_skipped(ready_status: in
     assert res.ready_ok is False
     assert res.auth_ok is True
     assert res.error_code is None
-    assert "已跳过" in res.message
+    assert res.message == "连接成功：服务健康，已发现 0 台路由器（0 台在线）"
 
 
 async def test_client_list_supports_full_capacity_and_rejects_oversize() -> None:
